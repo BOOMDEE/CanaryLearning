@@ -11,3 +11,4 @@
 - 初始化 CanaryLearning Foundation 项目结构与协作文档。
 - 增加架构方向、产品愿景与开发规范，明确标记未实现方案。
 - 增加 GitHub Issue 与 Pull Request 协作模板。
+- 记录 Material 3 Expressive（M3E）整体 UI 规划方向，并新增 AI 编程负面约束与开发护栏。

@@ -19,6 +19,20 @@ Cloudflare 服务尚未配置。具体产品、绑定、区域、备份策略、
 - **领域逻辑 — Proposed：**错题、复习、知识、学习计划与 Agent 的规则应放在可测试的模块中，并通过端口/适配器连接存储与外部服务。
 - **数据存储 — Proposed：**D1、R2 等候选服务需按数据类型选择，并明确访问控制、保留、删除、导入导出与备份策略。
 
+## UI 设计方向（Proposed）
+
+**用户指定的方向：**CanaryLearning 的整体 UI 应以灵动、友好且易于使用的 Material 3 Expressive（M3E）为主要视觉与交互参考。M3E 在本文中是设计方向，不代表已确定具体 Web 组件库或 Android 实现；网页端如何映射为设计 token、组件和动效均为 **TBD**，当前也未引入 UI 依赖。
+
+实现时优先用颜色、形状、字体层级、内容分组、尺寸与克制动效引导学习注意力；让界面有个性，但不牺牲文字易读、足够对比、键盘可达、减少动态效果偏好和窄屏响应式。表达性应服务于学习情境，重点打磨少数关键时刻，避免所有页面都堆满强调效果。
+
+**参考资料及用途：**
+
+- [Material Design 3](https://m3.material.io/) 与 [Material 3 Expressive 介绍](https://m3.material.io/blog/building-with-m3-expressive)：主要视觉/交互参考，用于研究色彩、形状、排版、层级、容器、动效和自适应组件等原则。
+- [Anthropic Claude Cookbooks](https://github.com/anthropics/claude-cookbooks)：AI 编码、提示、工具调用与多模态能力的示例参考；它是代码与实践食谱，不是 UI 视觉规范，示例不应未经审查直接复制为产品实现。
+- [Tundra Anti-AI UI Guide](https://tundraailabs.com/ui-guide)：作为非强制的 UI 反模式审查清单，帮助识别模板化布局、无理由的渐变或装饰、重复卡片和虚构社会证明等常见生成式界面痕迹。清单不是绝对禁令；设计应由真实产品内容与可用性决定，并避免反向滑入另一套套路。
+
+设计 tokens、组件清单、品牌色、字体、动效参数、跨页面一致性方法与设计评审流程目前均为 **TBD**。在方向落地前，不应声称项目已采用或实现 M3E。
+
 前端与 API 的仓库边界、认证方式、API 版本化机制及部署拓扑均为 **TBD**。
 
 ## AI Provider Adapter
