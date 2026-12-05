@@ -1,0 +1,5 @@
+# <type>(<scope>): <subject>
+#
+# Types: feat, fix, docs, refactor, test, chore, build, ci
+# Use imperative mood, keep the subject concise, and add context below.
+# Add BREAKING CHANGE: in the body when a change is incompatible.
