@@ -30,6 +30,7 @@ interface Env {
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   ADMIN_GITHUB_IDS?: string;
+  ADMIN_DISPLAY_NAME?: string;
   APP_ORIGIN?: string;
 }
 
@@ -354,7 +355,11 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
 
   const githubId = String(githubPayload.id);
   const login = githubPayload.login.slice(0, 100);
-  const displayName = typeof githubPayload.name === 'string' ? githubPayload.name.slice(0, 200) : null;
+  const githubDisplayName = typeof githubPayload.name === 'string' ? githubPayload.name.slice(0, 200) : null;
+  const configuredAdminDisplayName = adminGithubIds(env).has(githubId)
+    ? env.ADMIN_DISPLAY_NAME?.trim().slice(0, 200)
+    : undefined;
+  const displayName = configuredAdminDisplayName || githubDisplayName;
   const avatarUrl =
     typeof githubPayload.avatar_url === 'string' &&
     /^https:\/\/avatars\.githubusercontent\.com\//u.test(githubPayload.avatar_url)
