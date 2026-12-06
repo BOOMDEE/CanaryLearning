@@ -6,9 +6,9 @@
 
 CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，目标是让学习更轻松、更系统，并让每位用户真正掌握自己的学习数据。它不是把工具简单拼在一起，而是希望围绕学习、练习、复习、知识整理与个人学习伙伴，形成可扩展、可自主管理的学习系统。
 
-> **项目状态：Early Development · Workers 接入代码已准备，尚未部署**
+> **项目状态：Early Development · Workers 与 Recall Studio 的 Workers AI 接入代码已准备，尚未部署**
 >
-> 仓库包含五个 Web 学习切片、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。专用 D1/R2 已创建，`learn.boomdee.dpdns.org` 已写入 Worker 配置；远端迁移、GitHub OAuth 凭据、Actions secrets 和线上部署尚未完成，因此真实登录与云端读写还未验证。
+> 仓库包含五个 Web 学习切片、Recall Studio 的来源文本 AI 出题草稿、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。AI 原文仅在用户主动生成时发送给 Workers AI，不写入 CanaryLearning 学习数据；D1 只记录账号标识和每日计数，生成结果先由用户审阅，再选择保存。专用 D1/R2 已创建，`learn.boomdee.dpdns.org` 已写入 Worker 配置；AI 配额远端迁移、GitHub OAuth 凭据、Actions secrets 和线上部署尚未完成，因此真实登录、AI 推理与云端读写还未验证。
 
 ## 愿景
 
@@ -19,12 +19,12 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 - **Learning Hub**：首个前端切片提供本地学习任务清单；计划、复习安排、记录和跨设备能力仍未实现。
 - **Learning Agent**：可创建个人 AI 学习伙伴，自定义名称、称呼、交流风格、模型和记忆。
 - **Mistake Book**：当前提供手动记录、编辑、删除错题及待复习/已复习状态；AI 诊断、知识漏洞分析和自动复习安排尚未实现。
-- **Recall Studio**：当前提供手动问答卡与主动回忆自评；基于教材生成题目、答案或批改尚未实现。
+- **Recall Studio**：支持手动问答卡与主动回忆自评；另有 Workers AI 来源文本出题代码，可生成带原文依据的草稿供用户核对后保存。代码尚未部署或执行真实推理；AI 不自动判分。
 - **Podcast Studio**：当前支持手动新建/编辑/删除脚本项目，以及添加、编辑、删除、排序文本段落；可预览并复制完整脚本。教材/笔记转换与音频生成、播放、录音和转写尚未实现。
 - **Knowledge Space**：当前支持本地纯文本笔记的新增、编辑、删除、标签及搜索/筛选；资料附件、思维导图、知识关系、自动关联和 AI 总结/生成尚未实现。
 - **Agent Tools & Skills**：让学习伙伴通过受控工具创建、修改和管理学习资源，而不只生成聊天文本。
 
-除上述五个本地切片外，其他能力仍是规划。首个学习闭环的候选范围记录在 [`MVP 学习流程提案`](docs/product/mvp-learning-flow.md)，目前仍待验证；已有 Recall Studio 只覆盖手动问答卡和自评，不包含提案中的 AI 题目生成流程。
+除上述五个本地切片外，其他能力仍是规划。首个学习闭环的候选范围记录在 [`MVP 学习流程提案`](docs/product/mvp-learning-flow.md)，目前仍待验证；Recall Studio 已有手动问答卡和自评，并新增未部署、未执行真实推理的 AI 出题原型，但尚不包含提案中的完整练习闭环。
 
 ## 产品原则
 
@@ -40,7 +40,7 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 
 - **当前 Web/Worker 代码**：React、TypeScript、Vite 与 Cloudflare Workers Static Assets；Worker API 负责 GitHub OAuth、会话、D1 元数据、R2 云快照和管理员汇总。登录后的本机数据按 GitHub 数字 ID 分区，R2 保存当前账号的 schema v2 JSON 快照。
 - **UI**：使用项目级 CSS 与 M3E 设计方向，不依赖 Tailwind、shadcn/ui 或额外图标库。
-- **尚未完成**：已创建的专用 D1/R2 尚未应用远端 migration 或由 Worker 线上读取；GitHub OAuth secrets、管理员 ID、Actions secrets 与线上部署仍待配置。KV、Durable Objects、队列与 AI Provider Adapter 仍属 Proposed。
+- **尚未完成**：已创建的专用 D1/R2 尚未应用远端 migration 或由 Worker 线上读取；GitHub OAuth secrets、管理员 ID、Actions secrets 与线上部署仍待配置。Workers AI 绑定和 AI 配额 migration 仅在代码中配置，尚未部署；没有执行真实推理。KV、Durable Objects、队列与多 Provider Adapter 仍属 Proposed。
 
 ## 仓库结构
 

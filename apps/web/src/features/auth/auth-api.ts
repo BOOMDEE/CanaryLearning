@@ -1,4 +1,5 @@
 import type { LocalBackupV2 } from '../data-export/backup';
+import type { RecallAiDraft } from '../recall/model';
 
 export interface AuthUser {
   id: string;
@@ -36,6 +37,11 @@ export interface AdminOverviewResponse {
   }>;
   pagination: { limit: number; offset: number; total: number };
   contentAccess: false;
+}
+
+export interface RecallAiGenerationResponse {
+  drafts: RecallAiDraft[];
+  model: string;
 }
 
 export class ApiRequestError extends Error {
@@ -133,4 +139,21 @@ export async function getAdminOverview(
     headers: { 'X-Expected-GitHub-Id': expectedGithubId },
   });
   return parseResponse<AdminOverviewResponse>(response);
+}
+
+export async function generateRecallAiDrafts(
+  sourceText: string,
+  expectedGithubId: string,
+): Promise<RecallAiGenerationResponse> {
+  const response = await fetch('/api/ai/recall-cards', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Expected-GitHub-Id': expectedGithubId,
+    },
+    body: JSON.stringify({ sourceText }),
+  });
+  return parseResponse<RecallAiGenerationResponse>(response);
 }

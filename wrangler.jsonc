@@ -30,6 +30,10 @@
 			"bucket_name": "canarylearning-user-data"
 		}
 	],
+	"ai": {
+		"binding": "AI",
+		"remote": false
+	},
 	"assets": {
 		"directory": "./apps/web/dist",
 		"binding": "ASSETS",

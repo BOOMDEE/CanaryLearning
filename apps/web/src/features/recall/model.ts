@@ -1,5 +1,7 @@
 export const MAX_RECALL_QUESTION_LENGTH = 240;
 export const MAX_RECALL_ANSWER_LENGTH = 2400;
+export const MIN_RECALL_SOURCE_LENGTH = 80;
+export const MAX_RECALL_SOURCE_LENGTH = 4000;
 
 export type RecallStatus = 'again' | 'mastered';
 
@@ -9,6 +11,12 @@ export interface RecallCard {
   answer: string;
   status: RecallStatus;
   createdAt: string;
+}
+
+export interface RecallAiDraft {
+  question: string;
+  answer: string;
+  evidence: string;
 }
 
 function createRecallCardId(): string {

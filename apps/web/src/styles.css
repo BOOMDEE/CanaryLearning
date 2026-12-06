@@ -914,6 +914,229 @@ textarea:focus-visible {
   background: var(--color-surface-accent);
 }
 
+.recall-ai-generator {
+  margin: 0 0 20px;
+  padding: 20px;
+  border: 1px solid var(--color-outline-soft);
+  border-radius: 8px 20px 20px 20px;
+  background: var(--color-surface);
+}
+
+.recall-ai-heading h3 {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+
+.recall-ai-heading > p {
+  margin: 7px 0 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.recall-ai-disclosure {
+  margin-top: 15px;
+  padding: 12px 13px;
+  border-left: 3px solid #78834e;
+  background: #eef0e3;
+  color: var(--color-ink);
+}
+
+.recall-ai-disclosure strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-primary);
+  font-size: 13px;
+}
+
+.recall-ai-disclosure p {
+  margin: 0;
+  color: #455044;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.recall-ai-disclosure p + p {
+  margin-top: 7px;
+}
+
+.recall-ai-disclosure a {
+  color: #344c2e;
+  font-weight: 650;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.recall-ai-message {
+  margin: 14px 0 0;
+  color: var(--color-error);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.recall-ai-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 17px;
+}
+
+.recall-ai-form label {
+  margin: 0 0 7px;
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.recall-ai-form textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 11px 13px;
+  border: 1px solid #737b70;
+  border-radius: var(--shape-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.recall-ai-form textarea:disabled {
+  background: #f0f1eb;
+  color: #4f584d;
+}
+
+.recall-ai-form textarea[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.recall-ai-field-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.recall-ai-field-meta .field-hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.recall-ai-field-meta > span {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.recall-ai-error {
+  margin: 8px 0 0;
+}
+
+.recall-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.recall-ai-actions .button {
+  min-height: 44px;
+  margin-top: 0;
+}
+
+.recall-ai-review {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-outline-soft);
+}
+
+.recall-ai-review-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recall-ai-review-heading h4 {
+  margin: 3px 0 0;
+  font-size: 17px;
+  font-weight: 680;
+}
+
+.recall-ai-selected-count {
+  color: var(--color-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.recall-ai-draft-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recall-ai-draft {
+  padding: 13px;
+  border: 1px solid var(--color-outline-soft);
+  border-radius: var(--shape-control);
+  background: #fbfbf7;
+}
+
+.recall-ai-draft-select {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.recall-ai-draft-select input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.recall-ai-draft-content h5 {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 660;
+  line-height: 1.5;
+}
+
+.recall-ai-draft-content p,
+.recall-ai-draft-content blockquote {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.recall-ai-draft-content p strong,
+.recall-ai-draft-content blockquote strong {
+  display: block;
+  color: var(--color-ink);
+  font-size: 12px;
+}
+
+.recall-ai-draft-content blockquote {
+  padding-left: 10px;
+  border-left: 2px solid #a3ad85;
+}
+
 .recall-composer-heading h3 {
   margin: 0;
   font-size: 21px;
@@ -1178,6 +1401,20 @@ textarea:focus-visible {
 
   .recall-composer {
     padding: 22px 20px;
+  }
+
+  .recall-ai-generator {
+    padding: 18px 15px;
+  }
+
+  .recall-ai-review-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .recall-ai-actions .button {
+    flex: 1 1 auto;
   }
 
   .practice-panel {

@@ -165,7 +165,7 @@ function LearningWorkspace({ user, onLogout }: LearningWorkspaceProps) {
           </aside>
         </div>
 
-        <RecallStudio />
+        <RecallStudio expectedGithubId={user.githubId} />
         <MistakeBook />
         <KnowledgeSpace />
         <PodcastStudio />
