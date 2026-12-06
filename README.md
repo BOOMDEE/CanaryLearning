@@ -103,7 +103,7 @@ npm run worker:dev
 
 ## 部署方向
 
-运行目标为 Cloudflare Workers；专用 D1 `canarylearning` 与私有 R2 `canarylearning-user-data` 已绑定，三条远端 migration 已应用，Worker 已直接部署到 `https://learn.boomdee.dpdns.org`。管理员账号资料已预置，但尚无登录会话。待完成事项是配置 GitHub OAuth Client ID/Secret 并真实验证登录与云同步；GitHub Actions secrets 尚未配置，因此自动部署工作流仍需在满足 `main` 限制后另行设置。此次部署没有推送或修改 `main`。
+运行目标为 Cloudflare Workers；专用 D1 `canarylearning` 与私有 R2 `canarylearning-user-data` 已绑定，三条既有远端 migration 已应用，基础 Worker 已由 Wrangler 直接部署到 `https://learn.boomdee.dpdns.org`。Recall Studio Workers AI 接入与配额 migration `0004` 尚未部署或应用；本次改动未调用模型，也未变更线上资源。管理员账号资料已预置，但尚无登录会话。待完成事项是配置 GitHub OAuth Client ID/Secret 并真实验证登录与云同步；GitHub Actions secrets 尚未配置，因此自动部署工作流仍需在满足 `main` 限制后另行设置。此前的基础版本部署没有推送或修改 `main`。
 
 ## 参与贡献
 
