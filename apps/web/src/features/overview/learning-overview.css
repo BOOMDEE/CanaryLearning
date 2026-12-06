@@ -1,0 +1,211 @@
+/* Learning Overview uses a simple list layout rather than decorative metric cards. */
+.overview-section {
+  margin: 28px 0 68px;
+  padding: 28px 0 0;
+  border-top: 1px solid var(--color-outline-soft);
+}
+
+.overview-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 24px;
+}
+
+.overview-heading h2 {
+  margin: 4px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.overview-heading > p {
+  max-width: 500px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.overview-warning {
+  margin: 0 0 22px;
+  padding: 12px 14px;
+  border-left: 3px solid #9a6a13;
+  background: #f1eddf;
+  color: #473a1b;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.overview-warning a {
+  color: #314a2b;
+  font-weight: 650;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(22px, 3vw, 40px);
+}
+
+.overview-queue {
+  min-width: 0;
+  padding-top: 15px;
+  border-top: 2px solid #aeb69f;
+}
+
+.overview-queue-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-bottom: 9px;
+}
+
+.overview-queue-heading h3 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 19px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
+}
+
+.overview-count {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.overview-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-list > li {
+  min-width: 0;
+  border-bottom: 1px solid var(--color-outline-soft);
+}
+
+.overview-item-link {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  padding: 10px 8px 10px 0;
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 1.5;
+  text-decoration: none;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.overview-item-link:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.overview-item-with-note {
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.overview-item-note {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.overview-empty {
+  min-height: 104px;
+  padding: 10px 0 12px;
+}
+
+.overview-empty p {
+  margin: 0 0 9px;
+  color: var(--color-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.overview-empty a,
+.overview-more a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--color-primary);
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.overview-more {
+  margin: 4px 0 0;
+}
+
+.overview-item-link:focus-visible,
+.overview-empty a:focus-visible,
+.overview-more a:focus-visible,
+.overview-warning a:focus-visible {
+  border-radius: var(--shape-control);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.task-row:target,
+.recall-card-row:target,
+.mistake-entry-row:target {
+  scroll-margin-top: 24px;
+  outline: 2px solid #78834e;
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+@media (max-width: 900px) {
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 26px 30px;
+  }
+
+  .overview-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 620px) {
+  .overview-section {
+    margin: 22px 0 56px;
+    padding-top: 23px;
+  }
+
+  .overview-heading {
+    margin-bottom: 18px;
+  }
+
+  .overview-heading h2 {
+    font-size: 25px;
+  }
+
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+
+  .overview-queue {
+    padding-top: 13px;
+  }
+}

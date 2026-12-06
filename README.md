@@ -6,100 +6,108 @@
 
 CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，目标是让学习更轻松、更系统，并让每位用户真正掌握自己的学习数据。它不是把工具简单拼在一起，而是希望围绕学习、练习、复习、知识整理与个人学习伙伴，形成可扩展、可自主管理的学习系统。
 
-> **项目状态：Early Development · Foundation**
+> **项目状态：Early Development · Workers 接入代码已准备，尚未部署**
 >
-> 当前仓库处于初始化阶段，仅包含项目文档、协作规范与目录骨架。下文介绍的产品能力和技术方案均为规划，不代表功能已实现或可供使用。
+> 仓库包含五个 Web 学习切片、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。Cloudflare 资源、GitHub OAuth 凭据和真实应用域名尚未配置；OAuth、真实 D1/R2 读写和线上部署均未验证。
 
 ## 愿景
 
 建立一个开放、轻量、优雅、有趣的 AI 学习空间：让 AI 帮助学习者更好地理解与练习，同时让知识、记录和数据始终由用户掌控。长期方向是完全开源、无广告、支持多模型，并为自托管和其他部署环境保留空间。
 
-## 产品构想（均为 Proposed）
+## 产品构想
 
+- **Learning Hub**：首个前端切片提供本地学习任务清单；计划、复习安排、记录和跨设备能力仍未实现。
 - **Learning Agent**：可创建个人 AI 学习伙伴，自定义名称、称呼、交流风格、模型和记忆。
-- **Mistake Book**：整理错题、分析错误原因、发现知识漏洞并安排复练。
-- **Recall Studio**：基于教材和资料生成背诵提纲、默写单、填空练习及批改结果。
-- **Podcast Studio**：把教材、笔记与文档转化为便于收听的学习播客。
-- **Knowledge Space**：管理知识、笔记、资料、思维导图与知识关系。
-- **Learning Hub**：组织学习计划、复习安排和学习记录。
+- **Mistake Book**：当前提供手动记录、编辑、删除错题及待复习/已复习状态；AI 诊断、知识漏洞分析和自动复习安排尚未实现。
+- **Recall Studio**：当前提供手动问答卡与主动回忆自评；基于教材生成题目、答案或批改尚未实现。
+- **Podcast Studio**：当前支持手动新建/编辑/删除脚本项目，以及添加、编辑、删除、排序文本段落；可预览并复制完整脚本。教材/笔记转换与音频生成、播放、录音和转写尚未实现。
+- **Knowledge Space**：当前支持本地纯文本笔记的新增、编辑、删除、标签及搜索/筛选；资料附件、思维导图、知识关系、自动关联和 AI 总结/生成尚未实现。
 - **Agent Tools & Skills**：让学习伙伴通过受控工具创建、修改和管理学习资源，而不只生成聊天文本。
 
-这些模块尚未实现，具体范围、交互与数据模型仍待设计。
+除上述五个本地切片外，其他能力仍是规划。首个学习闭环的候选范围记录在 [`MVP 学习流程提案`](docs/product/mvp-learning-flow.md)，目前仍待验证；已有 Recall Studio 只覆盖手动问答卡和自评，不包含提案中的 AI 题目生成流程。
 
 ## 产品原则
 
 1. **学习优先**：围绕理解、练习、回忆和反馈组织体验，而不是堆叠 AI 功能。
-2. **用户拥有数据**：规划可理解、可携带的数据导入与导出路径，避免不必要的平台锁定。
+2. **用户拥有数据**：当前切片支持本地 JSON 备份与恢复；更完整的数据携带能力仍需规划，避免不必要的平台锁定。
 3. **AI 可替换**：通过清晰的 Provider 抽象支持多模型与自定义 API Endpoint，避免业务逻辑绑定单一供应商。
 4. **轻量且可扩展**：先解决真实学习问题，再按需要增加服务和依赖。
 5. **透明与可控**：清楚标明 AI 生成内容与系统行为，并为用户提供管理权。
 6. **隐私友好、无广告**：长期目标是不以广告驱动产品，并审慎处理学习数据。
-7. **灵动但克制的 UI（Proposed）**：整体界面以 Material 3 Expressive（M3E）为设计方向，强调学习焦点、可读性与可访问性；详见[架构中的 UI 设计方向](docs/architecture/overview.md)。
+7. **灵动但克制的 UI（Proposed）**：整体界面以 Material 3 Expressive（M3E）为设计方向，强调学习焦点、可读性与可访问性；当前 Web 切片以项目级 CSS tokens 局部映射该方向，不代表采用官方组件库或已完成平台级 M3E 验收。
 
-## 技术方向（规划中）
+## 技术方向与当前实现
 
-- 前端：React、TypeScript、Vite
-- UI：Tailwind CSS、shadcn/ui
-- API：Hono、Cloudflare Workers
-- 数据与存储：Cloudflare D1、R2、KV
-- 状态与异步任务：Durable Objects、Queues / Workflows（按实际需要评估）
-- AI：可插拔的 Provider Adapter 与自定义 Endpoint
-- 部署：Wrangler；架构尽量保持可迁移性
-
-目前没有应用代码、依赖清单、数据库或部署配置。上述技术仍属 Proposed，需在后续技术决策中确认。
+- **当前 Web/Worker 代码**：React、TypeScript、Vite 与 Cloudflare Workers Static Assets；Worker API 负责 GitHub OAuth、会话、D1 元数据、R2 云快照和管理员汇总。登录后的本机数据按 GitHub 数字 ID 分区，R2 保存当前账号的 schema v2 JSON 快照。
+- **UI**：使用项目级 CSS 与 M3E 设计方向，不依赖 Tailwind、shadcn/ui 或额外图标库。
+- **尚未配置或实现**：Cloudflare 上的 CanaryLearning 专属 D1/R2 资源、OAuth secrets、正式域名、管理员 ID；KV、Durable Objects、队列与 AI Provider Adapter 仍属 Proposed。
 
 ## 仓库结构
 
 ```text
 CanaryLearning/
-├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   ├── workflows/                 # CI 尚未配置
-│   └── PULL_REQUEST_TEMPLATE.md
 ├── apps/
-│   ├── web/                        # 规划：Web 前端
-│   └── api/                        # 规划：API 应用
+│   ├── web/                       # Learning Hub、Recall Studio、Mistake Book、Knowledge Space、Podcast Studio 本地切片
+│   └── api/                       # 规划中的 API（尚未实现）
 ├── docs/
-│   ├── architecture/               # 架构方向与未决事项
-│   ├── development/                # 开发与协作规范
-│   └── product/                    # 产品愿景与范围构想
-├── packages/
-│   ├── ai/                         # 规划：AI Provider 抽象
-│   ├── shared/                     # 规划：跨模块共享逻辑
-│   ├── skills/                     # 规划：Agent Skills / Tools
-│   └── ui/                         # 规划：共享 UI
-├── scripts/                        # 规划：项目脚本
-├── workers/                        # 规划：Cloudflare Workers 服务
-├── .editorconfig
-├── .gitattributes
-├── .gitignore
-├── CHANGELOG.md
-├── CODE_OF_CONDUCT.md
-├── CONTRIBUTING.md
-├── LICENSE
-├── README.md
-└── SECURITY.md
+│   ├── architecture/              # 架构方向与未决事项
+│   ├── design/                    # Proposed M3E 设计基础
+│   ├── development/               # 开发规范与护栏
+│   └── product/                   # 产品愿景与候选流程
+├── packages/                      # 规划中的共享包
+├── scripts/                       # 规划中的项目脚本
+└── workers/                       # Cloudflare Workers API 与 D1 migrations
 ```
 
-带 `.gitkeep` 的目录是用于保留规划中的结构占位，不表示其中已有业务实现。
+`workers/` 已有 Worker API、D1 migration 与本地配置模板；`packages/`、`apps/api/` 等其他目录仍可能只是结构占位。
 
 ## 开发环境与启动
 
-当前阶段没有安装或配置任何应用运行时、包管理器、依赖、测试框架或开发服务器，因此**目前没有可执行的安装、启动或构建命令**。阅读和编辑文档只需要 Git 与任意 Markdown 编辑器。
+需要 Node.js 22.12 或更高版本。在 `apps/web` 目录执行：
 
-开始实现首个应用后，将在确定 workspace 与工具链时补充准确的 Node.js / 包管理器版本、安装步骤、脚本和测试命令；在此之前不会提供可能误导的启动说明。
+```sh
+npm install
+npm run dev
+```
 
-### 环境变量
+执行检查：
 
-当前项目没有运行时环境变量，也没有 `.env.example`。`.gitignore` 会忽略本地 `.env` 文件和密钥文件；新增配置时应只提交不含秘密的示例，并通过安全的部署配置注入真实凭据。
+```sh
+npm test
+npm run build
+npm run preview
+```
+
+`npm test` 使用 Node.js 内置测试运行器。`npm run preview` 在生产构建完成后本地预览 `dist`。五类学习数据在浏览器按账号命名空间保存；旧匿名数据默认不会显示给新账号，首次登录时可明确选择复制认领（保留原件）或保持分开。JSON 备份仍使用 schema v1/v2；云端快照使用 schema v2，最大 5 MiB。浏览器 `localStorage` 多键写入非原子，失败时尽力回滚，浏览器或进程中断仍可能留下部分写入。清除站点数据会移除本地记录。
+
+本地 Workers 预览（不会使用真实 Cloudflare 资源）需在 `apps/web` 目录运行：
+
+```sh
+npm ci
+npm run build
+npm run db:migrate:local
+npm run worker:dev
+```
+
+`wrangler.jsonc` 中的 D1 ID 与 `APP_ORIGIN` 是明确占位配置；本地预览未配置 OAuth secrets 时，登录端点会显示不可用。请勿把本地占位配置当作线上配置。
+
+若某个模块显示本地读取警告，该模块会阻止普通编辑写入，以免过滤后的记录覆盖无法识别的数据；当前没有内置修复工具。
+
+## CI 验证
+
+`.github/workflows/ci.yml` 会在 `push` 和 `pull_request` 时运行 Web/Worker 校验测试、Web 类型检查与构建，以及本地 Wrangler Worker bundle dry-run；不连接线上资源、不部署。`.github/workflows/deploy-workers.yml` 已准备为仅在 `main` 分支推送或手动触发后先运行验证、应用远端 D1 migrations，再部署 Worker 与静态资源；此工作流尚未运行。
+
+## 环境变量
+
+`wrangler.jsonc` 只含非秘密配置模板：D1 数据库 ID 和 `APP_ORIGIN` 必须由维护者替换，管理员数字 ID 默认留空。OAuth Client ID/Secret 应以 Worker secret 配置；GitHub Actions 需要 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN` 仓库 secrets。任何真实 secret 都不应进入 Git。
 
 ## 部署方向
 
-**Proposed：**优先评估 Cloudflare Workers 与 Wrangler，并根据实际模块需要引入 D1、R2、KV、Durable Objects 或异步任务服务。服务边界应保持清晰，避免将产品逻辑不可逆地绑定到单一云平台。当前没有已部署环境、线上地址或生产配置。
+运行目标为 Cloudflare Workers；D1 仅保存账号、会话、OAuth state 摘要和当前快照指针，私有 R2 使用独立 bucket `canarylearning-user-data` 保存每账号快照。当前没有创建这些线上资源、设置 OAuth secrets、部署或推送；`wrangler.jsonc` 的 D1 ID 与域名仍是占位值。自动部署只有在资源、真实域名、GitHub Actions secrets 和 OAuth 配置就绪、工作流进入 `main` 后才会执行。
 
 ## 参与贡献
 
-项目仍处于 Foundation 阶段。提交建议前请先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)、[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) 与 [`SECURITY.md`](SECURITY.md)。Issue 模板和 Pull Request 模板已建立；安全报告专用渠道尚待配置，请勿在公开讨论中披露敏感漏洞细节。
+项目仍处于早期开发阶段。提交建议前请先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)、[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) 与 [`SECURITY.md`](SECURITY.md)。Issue 模板和 Pull Request 模板已建立；安全报告专用渠道尚待配置，请勿在公开讨论中披露敏感漏洞细节。
 
 ## 许可证
 

@@ -2,7 +2,7 @@
 
 > **状态：适用于未来的产品设计与代码实现。**本文件整理项目维护者提供的 Negative Prompt，作为人工与 AI 辅助开发的审查基准。CanaryLearning 的整体 UI 正向方向见[架构文档中的 M3E 设计方向](../architecture/overview.md)。这些规则用于约束实现质量，不改变当前 Foundation 范围。
 >
-> 当前仓库仍只有文档和结构占位；本规范不表示已有业务 UI、后端、功能或 Agent 已实现。文档中的 `Proposed` / `TBD` 是设计状态标记，不等同于代码中的遗留 `TODO` / `FIXME`。
+> 当前仓库包含文档与 `apps/web` 中的 Learning Hub、Recall Studio、Mistake Book、Knowledge Space，以及用户手动编写脚本的 Podcast Studio 本地切片；本规范不表示完整业务平台、后端、AI 功能或 Agent 已实现。文档中的 `Proposed` / `TBD` 是设计状态标记，不等同于代码中的遗留 `TODO` / `FIXME`。
 
 ## 1. UI / UX 设计禁忌
 

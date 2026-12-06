@@ -1,0 +1,136 @@
+import type { LocalBackupV2 } from '../data-export/backup';
+
+export interface AuthUser {
+  id: string;
+  githubId: string;
+  login: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
+  isAdmin: boolean;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user?: AuthUser;
+}
+
+export interface CloudSnapshotResponse {
+  revision: number;
+  snapshot: LocalBackupV2 | null;
+  updatedAt: string | null;
+}
+
+export interface AdminOverviewResponse {
+  statistics: {
+    totalAccounts: number;
+    syncedAccounts: number;
+    currentSnapshotBytes: number;
+  };
+  accounts: Array<{
+    githubId: string;
+    login: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+    createdAt: string;
+  }>;
+  pagination: { limit: number; offset: number; total: number };
+  contentAccess: false;
+}
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiRequestError(response.status, 'invalid_response', '服务器返回了无法读取的响应。');
+  }
+
+  if (!response.ok) {
+    const error =
+      typeof payload === 'object' && payload !== null
+        ? (payload as Record<string, unknown>)
+        : {};
+    throw new ApiRequestError(
+      response.status,
+      typeof error.error === 'string' ? error.error : 'request_failed',
+      typeof error.message === 'string' ? error.message : '请求未成功，请稍后重试。',
+    );
+  }
+  return payload as T;
+}
+
+export async function getAuthSession(): Promise<AuthSessionResponse> {
+  const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
+  return parseResponse<AuthSessionResponse>(response);
+}
+
+export async function getAuthAvailability(): Promise<{ available: boolean }> {
+  const response = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
+  return parseResponse<{ available: boolean }>(response);
+}
+
+export async function endSession(): Promise<void> {
+  const response = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (!response.ok) {
+    await parseResponse<unknown>(response);
+  }
+}
+
+export async function getCloudSnapshot(expectedGithubId: string): Promise<CloudSnapshotResponse> {
+  const response = await fetch('/api/cloud-data', {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'X-Expected-GitHub-Id': expectedGithubId },
+  });
+  return parseResponse<CloudSnapshotResponse>(response);
+}
+
+export async function putCloudSnapshot(
+  snapshot: LocalBackupV2,
+  expectedRevision: number,
+  expectedGithubId: string,
+): Promise<{ revision: number; updatedAt: string }> {
+  const response = await fetch('/api/cloud-data', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'If-Match': String(expectedRevision),
+      'X-Expected-GitHub-Id': expectedGithubId,
+    },
+    body: JSON.stringify({ snapshot }),
+  });
+  return parseResponse<{ revision: number; updatedAt: string }>(response);
+}
+
+export async function getAdminOverview(
+  limit: number,
+  offset: number,
+  expectedGithubId: string,
+): Promise<AdminOverviewResponse> {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const response = await fetch(`/api/admin/overview?${params}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'X-Expected-GitHub-Id': expectedGithubId },
+  });
+  return parseResponse<AdminOverviewResponse>(response);
+}
