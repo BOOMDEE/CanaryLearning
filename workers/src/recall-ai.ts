@@ -1,6 +1,13 @@
 /// <reference types="@cloudflare/workers-types" />
 
 export const RECALL_AI_MODEL = '@cf/zai-org/glm-4.7-flash';
+export const RECALL_AI_LLAMA_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const RECALL_AI_MIN_TEMPERATURE = 0;
+export const RECALL_AI_MAX_TEMPERATURE = 1;
+export const RECALL_AI_MIN_OUTPUT_TOKENS = 100;
+export const RECALL_AI_MAX_OUTPUT_TOKENS = 900;
+export const RECALL_AI_DEFAULT_TEMPERATURE = 0.2;
+export const RECALL_AI_DEFAULT_OUTPUT_TOKENS = 900;
 export const MIN_RECALL_SOURCE_LENGTH = 80;
 export const MAX_RECALL_SOURCE_LENGTH = 4_000;
 export const MAX_RECALL_AI_REQUEST_BYTES = 20 * 1024;
@@ -8,6 +15,63 @@ export const MAX_RECALL_AI_DRAFTS = 5;
 export const RECALL_AI_USER_DAILY_LIMIT = 5;
 export const RECALL_AI_PROJECT_DAILY_LIMIT = 50;
 export const RECALL_AI_DAY_MS = 24 * 60 * 60 * 1000;
+
+export type RecallAiModel = typeof RECALL_AI_MODEL | typeof RECALL_AI_LLAMA_MODEL;
+
+export interface RecallAiSettings {
+  model: RecallAiModel;
+  temperature: number;
+  outputTokens: number;
+}
+
+export const DEFAULT_RECALL_AI_SETTINGS: RecallAiSettings = {
+  model: RECALL_AI_MODEL,
+  temperature: RECALL_AI_DEFAULT_TEMPERATURE,
+  outputTokens: RECALL_AI_DEFAULT_OUTPUT_TOKENS,
+};
+
+export const RECALL_AI_MODEL_CHOICES = [
+  {
+    id: RECALL_AI_MODEL,
+    label: 'GLM-4.7 Flash',
+    outputParameter: 'max_completion_tokens' as const,
+    maxOutputTokens: RECALL_AI_MAX_OUTPUT_TOKENS,
+    pricingNotice: '默认、较低成本选项；价格以 Cloudflare 官方页面为准。',
+  },
+  {
+    id: RECALL_AI_LLAMA_MODEL,
+    label: 'Llama 3.3 70B Instruct FP8 Fast',
+    outputParameter: 'max_tokens' as const,
+    maxOutputTokens: RECALL_AI_MAX_OUTPUT_TOKENS,
+    pricingNotice: '明确选择后启用；通常明显高于 GLM，价格以 Cloudflare 官方页面为准。',
+  },
+] as const;
+
+export function parseRecallAiSettings(value: unknown): RecallAiSettings | null {
+  if (value === undefined) return { ...DEFAULT_RECALL_AI_SETTINGS };
+  if (!isObject(value)) return null;
+  const model = value.model;
+  const temperature = value.temperature;
+  const outputTokens = value.outputTokens;
+  if (
+    (model !== RECALL_AI_MODEL && model !== RECALL_AI_LLAMA_MODEL) ||
+    typeof temperature !== 'number' ||
+    !Number.isFinite(temperature) ||
+    temperature < RECALL_AI_MIN_TEMPERATURE ||
+    temperature > RECALL_AI_MAX_TEMPERATURE ||
+    typeof outputTokens !== 'number' ||
+    !Number.isSafeInteger(outputTokens) ||
+    outputTokens < RECALL_AI_MIN_OUTPUT_TOKENS ||
+    outputTokens > RECALL_AI_MAX_OUTPUT_TOKENS
+  ) {
+    return null;
+  }
+  return { model, temperature, outputTokens };
+}
+
+export function recallAiModelChoice(model: RecallAiModel) {
+  return RECALL_AI_MODEL_CHOICES.find((choice) => choice.id === model)!;
+}
 
 export interface RecallAiDraft {
   question: string;

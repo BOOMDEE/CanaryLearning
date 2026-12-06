@@ -4,6 +4,9 @@ import { AdminPage } from './admin-page';
 import { getAuthAvailability, getAuthSession, endSession, type AuthUser } from './auth-api';
 import { AuthLoadingPage, SignInPage } from './auth-pages';
 import { LegacyDataClaimPage } from './legacy-data-claim';
+import { ProfileForm } from '../profile/profile-form.tsx';
+import { loadUserProfile, saveUserProfile } from '../profile/storage.ts';
+import type { UserProfile } from '../profile/model.ts';
 import {
   claimLegacyAnonymousLearningData,
   getAccountSetupChoice,
@@ -18,6 +21,7 @@ const SESSION_CHANGE_SIGNAL = 'canarylearning-auth-session-change';
 type AuthView =
   | { kind: 'loading' }
   | { kind: 'sign-in'; available: boolean; error: string | null }
+  | { kind: 'profile'; user: AuthUser; profile: UserProfile | null }
   | { kind: 'claim'; user: AuthUser; accountHasData: boolean; error: string | null }
   | { kind: 'authenticated'; user: AuthUser }
   | { kind: 'error'; message: string };
@@ -69,6 +73,7 @@ export function AuthApp({ children }: AuthAppProps) {
       const user = session.user;
       if (activeUserId.current === user.id) {
         setView((current) => {
+          if (current.kind === 'profile') return { ...current, user };
           if (current.kind === 'claim') return { ...current, user };
           if (current.kind === 'authenticated') return { kind: 'authenticated', user };
           return current;
@@ -78,14 +83,22 @@ export function AuthApp({ children }: AuthAppProps) {
 
       setLearningStorageAccount(user.githubId);
       activeUserId.current = user.id;
+      let profile: UserProfile | null;
+      try {
+        profile = loadUserProfile(user.githubId);
+      } catch (error) {
+        setView({ kind: 'error', message: `无法读取 Profile：${describeServiceError(error)}` });
+        return;
+      }
+
+      if (profile === null) {
+        setView({ kind: 'profile', user, profile: null });
+        return;
+      }
+
       const setupChoice = getAccountSetupChoice(user.githubId);
       if (setupChoice === null && hasLegacyAnonymousLearningData()) {
-        setView({
-          kind: 'claim',
-          user,
-          accountHasData: hasAccountLearningData(user.githubId),
-          error: null,
-        });
+        setView({ kind: 'claim', user, accountHasData: hasAccountLearningData(user.githubId), error: null });
         return;
       }
       setView({ kind: 'authenticated', user });
@@ -158,6 +171,24 @@ export function AuthApp({ children }: AuthAppProps) {
     }
   }, []);
 
+  const saveProfile = useCallback(async (profile: UserProfile) => {
+    const current = viewRef.current;
+    if (current.kind !== 'profile') return;
+
+    saveUserProfile(current.user.githubId, profile);
+    const setupChoice = getAccountSetupChoice(current.user.githubId);
+    if (setupChoice === null && hasLegacyAnonymousLearningData()) {
+      setView({
+        kind: 'claim',
+        user: current.user,
+        accountHasData: hasAccountLearningData(current.user.githubId),
+        error: null,
+      });
+      return;
+    }
+    setView({ kind: 'authenticated', user: current.user });
+  }, []);
+
   if (view.kind === 'loading') return <AuthLoadingPage />;
   if (view.kind === 'error') {
     return (
@@ -177,6 +208,28 @@ export function AuthApp({ children }: AuthAppProps) {
         serviceError={view.error}
         onRetry={() => void refreshSession()}
       />
+    );
+  }
+  if (view.kind === 'profile') {
+    return (
+      <main className="legacy-claim-page" aria-labelledby="profile-page-title">
+        <a className="brand" href="/" aria-label="CanaryLearning">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M7.5 20.7c0-7.1 4.4-12 14.5-13.2-.2 10.2-5.1 17.1-12.2 17.1-1.7 0-2.3-1.4-2.3-3.9Z" />
+              <path d="M8.5 24.2c3.7-4.8 7.4-8 12.2-11.2" />
+              <path d="M20.1 7.8c2.4.3 4.1 1.1 5.3 2.8" />
+            </svg>
+          </span>
+          <span className="brand-name">CanaryLearning</span>
+        </a>
+        <section className="legacy-claim-content">
+          <p className="page-eyebrow">YOUR LEARNING PROFILE</p>
+          <h1 id="profile-page-title">先完成你的 Profile</h1>
+          <p>登录账号 @{view.user.login} 已准备好。完成后才会进入学习空间和旧资料认领流程。</p>
+          <ProfileForm initialProfile={view.profile} onSave={saveProfile} />
+        </section>
+      </main>
     );
   }
   if (view.kind === 'claim') {

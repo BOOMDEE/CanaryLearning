@@ -1,5 +1,12 @@
-import { useState, type FormEvent } from 'react';
-import { ApiRequestError, generateRecallAiDrafts } from '../auth/auth-api';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  ApiRequestError,
+  getRecallAiConfig,
+  generateRecallAiDrafts,
+  type RecallAiConfigResponse,
+  type RecallAiSettings,
+} from '../auth/auth-api';
+import { loadRecallAiSettings, saveRecallAiSettings } from './ai-settings';
 import {
   MAX_RECALL_SOURCE_LENGTH,
   MIN_RECALL_SOURCE_LENGTH,
@@ -24,9 +31,59 @@ export function RecallAiGenerator({
   const [error, setError] = useState('');
   const [sourceInputInvalid, setSourceInputInvalid] = useState(false);
   const [status, setStatus] = useState('');
+  const [config, setConfig] = useState<RecallAiConfigResponse | null>(null);
+  const [settings, setSettings] = useState<RecallAiSettings>({
+    model: '@cf/zai-org/glm-4.7-flash',
+    temperature: 0.2,
+    outputTokens: 900,
+  });
+  const [configNotice, setConfigNotice] = useState('');
 
   const selectedCount = selected.filter(Boolean).length;
   const canSubmit = sourceText.trim().length >= MIN_RECALL_SOURCE_LENGTH;
+
+  useEffect(() => {
+    let cancelled = false;
+    setConfigNotice('');
+    const saved = loadRecallAiSettings(expectedGithubId);
+    getRecallAiConfig(expectedGithubId)
+      .then((remoteConfig) => {
+        if (cancelled) return;
+        setConfig(remoteConfig);
+        const model = remoteConfig.models.some((choice) => choice.id === saved?.model)
+          ? saved!.model!
+          : remoteConfig.defaults.model;
+        const temperature = typeof saved?.temperature === 'number' &&
+          saved.temperature >= remoteConfig.ranges.temperature.min &&
+          saved.temperature <= remoteConfig.ranges.temperature.max
+          ? saved.temperature
+          : remoteConfig.defaults.temperature;
+        const savedOutputTokens = saved?.outputTokens;
+        const outputTokens = typeof savedOutputTokens === 'number' &&
+          Number.isSafeInteger(savedOutputTokens) &&
+          savedOutputTokens >= remoteConfig.ranges.outputTokens.min &&
+          savedOutputTokens <= remoteConfig.ranges.outputTokens.max
+          ? savedOutputTokens
+          : remoteConfig.defaults.outputTokens;
+        setSettings({ model, temperature, outputTokens });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setConfig(null);
+        setSettings({ model: '@cf/zai-org/glm-4.7-flash', temperature: 0.2, outputTokens: 900 });
+        setConfigNotice('模型配置暂时无法读取，已安全使用服务器默认的 GLM-4.7 Flash；本次偏好不会提交。');
+      });
+    return () => { cancelled = true; };
+  }, [expectedGithubId]);
+
+  function updateSettings(next: RecallAiSettings) {
+    setSettings(next);
+    try {
+      saveRecallAiSettings(expectedGithubId, next);
+    } catch {
+      setConfigNotice('浏览器无法保存模型偏好；本次仍可生成，但刷新后会恢复默认值。');
+    }
+  }
 
   async function handleGenerate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,7 +104,7 @@ export function RecallAiGenerator({
     setStatus('');
     setIsGenerating(true);
     try {
-      const result = await generateRecallAiDrafts(cleanedSource, expectedGithubId);
+      const result = await generateRecallAiDrafts(cleanedSource, expectedGithubId, settings);
       setDrafts(result.drafts);
       setSelected(result.drafts.map(() => true));
       setStatus(`已生成 ${result.drafts.length} 道 AI 草稿；请核对题目、答案和原文依据。`);
@@ -86,7 +143,7 @@ export function RecallAiGenerator({
       <aside className="recall-ai-disclosure" aria-label="AI 数据与用量说明">
         <strong>发送前请知悉</strong>
         <p>
-          只有点击发送按钮后，文本才会发给 Cloudflare Workers AI（GLM-4.7 Flash）用于这一次生成。请勿粘贴敏感个人信息或无权分享的材料。
+          只有点击发送按钮后，文本才会发给 Cloudflare Workers AI（你选择的模型）用于这一次生成。请勿粘贴敏感个人信息或无权分享的材料。
           Cloudflare 表示标准推理仅在处理所需期间处理输入与输出、不用于训练；可能保留不含文本内容的运维元数据。详见
           {' '}
           <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noreferrer">
@@ -101,6 +158,54 @@ export function RecallAiGenerator({
           </a>。
         </p>
       </aside>
+
+      <fieldset className="recall-ai-settings" disabled={disabled || isGenerating || drafts.length > 0}>
+        <legend>生成模型与参数</legend>
+        <label htmlFor="recall-ai-model">模型</label>
+        <select
+          id="recall-ai-model"
+          value={settings.model}
+          onChange={(event) => updateSettings({ ...settings, model: event.target.value as RecallAiSettings['model'] })}
+          aria-describedby="recall-ai-model-hint"
+        >
+          {(config?.models ?? [{
+            id: '@cf/zai-org/glm-4.7-flash' as const,
+            label: 'GLM-4.7 Flash',
+            outputParameter: 'max_completion_tokens' as const,
+            maxOutputTokens: 900,
+            pricingNotice: '默认、较低成本选项；价格以 Cloudflare 官方页面为准。',
+          }]).map((choice) => (
+            <option value={choice.id} key={choice.id}>{choice.label}</option>
+          ))}
+        </select>
+        <p id="recall-ai-model-hint" className="field-hint">
+          {config?.models.find((choice) => choice.id === settings.model)?.pricingNotice ?? '默认使用较低成本的 GLM；价格以 Cloudflare 官方页面为准。'}
+        </p>
+        <label htmlFor="recall-ai-temperature">温度（{settings.temperature.toFixed(1)}）</label>
+        <input
+          id="recall-ai-temperature"
+          type="range"
+          min={config?.ranges.temperature.min ?? 0}
+          max={config?.ranges.temperature.max ?? 1}
+          step={config?.ranges.temperature.step ?? 0.1}
+          value={settings.temperature}
+          onChange={(event) => updateSettings({ ...settings, temperature: Number(event.target.value) })}
+          aria-describedby="recall-ai-parameter-hint"
+        />
+        <label htmlFor="recall-ai-output-tokens">输出上限（{settings.outputTokens} tokens）</label>
+        <input
+          id="recall-ai-output-tokens"
+          type="range"
+          min={config?.ranges.outputTokens.min ?? 100}
+          max={config?.ranges.outputTokens.max ?? 900}
+          step={config?.ranges.outputTokens.step ?? 50}
+          value={settings.outputTokens}
+          onChange={(event) => updateSettings({ ...settings, outputTokens: Number(event.target.value) })}
+          aria-describedby="recall-ai-parameter-hint"
+        />
+        <p id="recall-ai-parameter-hint" className="field-hint">温度范围 0–1；输出上限 100–900。Llama 为明确选择的高成本选项，实际价格可能变化。</p>
+      </fieldset>
+      {configNotice && <p className="recall-ai-message" role="status">{configNotice}</p>}
 
       {disabled && (
         <p className="recall-ai-message" role="status">

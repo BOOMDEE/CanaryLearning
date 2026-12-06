@@ -42,6 +42,42 @@ export interface AdminOverviewResponse {
 export interface RecallAiGenerationResponse {
   drafts: RecallAiDraft[];
   model: string;
+  settings: RecallAiSettings;
+}
+
+export interface ClozeAiExerciseDraft {
+  sentence: string;
+  answer: string;
+  evidence: string;
+}
+
+export interface ClozeAiGenerationResponse {
+  exercises: ClozeAiExerciseDraft[];
+  model: string;
+  settings: RecallAiSettings;
+}
+
+export type RecallAiModel = '@cf/zai-org/glm-4.7-flash' | '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+export interface RecallAiSettings {
+  model: RecallAiModel;
+  temperature: number;
+  outputTokens: number;
+}
+
+export interface RecallAiConfigResponse {
+  defaults: RecallAiSettings;
+  ranges: {
+    temperature: { min: number; max: number; step: number };
+    outputTokens: { min: number; max: number; step: number };
+  };
+  models: Array<{
+    id: RecallAiModel;
+    label: string;
+    outputParameter: 'max_completion_tokens' | 'max_tokens';
+    maxOutputTokens: number;
+    pricingNotice: string;
+  }>;
 }
 
 export class ApiRequestError extends Error {
@@ -144,6 +180,7 @@ export async function getAdminOverview(
 export async function generateRecallAiDrafts(
   sourceText: string,
   expectedGithubId: string,
+  settings: RecallAiSettings,
 ): Promise<RecallAiGenerationResponse> {
   const response = await fetch('/api/ai/recall-cards', {
     method: 'POST',
@@ -153,7 +190,34 @@ export async function generateRecallAiDrafts(
       'Content-Type': 'application/json',
       'X-Expected-GitHub-Id': expectedGithubId,
     },
-    body: JSON.stringify({ sourceText }),
+    body: JSON.stringify({ sourceText, settings }),
   });
   return parseResponse<RecallAiGenerationResponse>(response);
+}
+
+export async function generateClozeAiExercises(
+  sourceText: string,
+  expectedGithubId: string,
+  settings: RecallAiSettings,
+): Promise<ClozeAiGenerationResponse> {
+  const response = await fetch('/api/ai/cloze', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Expected-GitHub-Id': expectedGithubId,
+    },
+    body: JSON.stringify({ sourceText, settings }),
+  });
+  return parseResponse<ClozeAiGenerationResponse>(response);
+}
+
+export async function getRecallAiConfig(expectedGithubId: string): Promise<RecallAiConfigResponse> {
+  const response = await fetch('/api/ai/recall-config', {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'X-Expected-GitHub-Id': expectedGithubId },
+  });
+  return parseResponse<RecallAiConfigResponse>(response);
 }

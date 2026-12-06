@@ -5,11 +5,14 @@ import test from 'node:test';
 import {
   MAX_RECALL_SOURCE_LENGTH,
   MIN_RECALL_SOURCE_LENGTH,
+  RECALL_AI_LLAMA_MODEL,
   RECALL_AI_DAY_MS,
+  RECALL_AI_MODEL,
   RECALL_AI_PROJECT_DAILY_LIMIT,
   RECALL_AI_USER_DAILY_LIMIT,
   consumeRecallAiQuota,
   parseRecallAiDrafts,
+  parseRecallAiSettings,
   parseRecallSourceText,
   recallAiOutputFailureMessage,
 } from './recall-ai.ts';
@@ -97,6 +100,33 @@ test('source text validation trims input and enforces clear character bounds', (
   assert.equal(parseRecallSourceText('x'.repeat(MIN_RECALL_SOURCE_LENGTH - 1)), null);
   assert.equal(parseRecallSourceText('x'.repeat(MAX_RECALL_SOURCE_LENGTH + 1)), null);
   assert.equal(parseRecallSourceText('x'.repeat(MAX_RECALL_SOURCE_LENGTH))?.length, MAX_RECALL_SOURCE_LENGTH);
+});
+
+test('recall AI settings allow only the documented models and bounded parameters', () => {
+  assert.deepEqual(parseRecallAiSettings(undefined), {
+    model: RECALL_AI_MODEL,
+    temperature: 0.2,
+    outputTokens: 900,
+  });
+  assert.deepEqual(parseRecallAiSettings({
+    model: RECALL_AI_LLAMA_MODEL,
+    temperature: 1,
+    outputTokens: 500,
+  }), {
+    model: RECALL_AI_LLAMA_MODEL,
+    temperature: 1,
+    outputTokens: 500,
+  });
+  for (const settings of [
+    { model: '@cf/unknown/model', temperature: 0.2, outputTokens: 500 },
+    { model: RECALL_AI_MODEL, temperature: -0.1, outputTokens: 500 },
+    { model: RECALL_AI_MODEL, temperature: 1.1, outputTokens: 500 },
+    { model: RECALL_AI_MODEL, temperature: 0.2, outputTokens: 99 },
+    { model: RECALL_AI_MODEL, temperature: 0.2, outputTokens: 901 },
+    { model: RECALL_AI_MODEL, temperature: 0.2, outputTokens: 500.5 },
+  ]) {
+    assert.equal(parseRecallAiSettings(settings), null);
+  }
 });
 
 test('draft parsing classifies malformed output and keeps strict evidence checks', () => {
