@@ -10,13 +10,13 @@
 			"custom_domain": true
 		}
 	],
-	"vars": {
-		// Canonical HTTPS origin used for OAuth callback and same-site requests.
-		"APP_ORIGIN": "https://learn.boomdee.dpdns.org",
-		// Comma-separated GitHub numeric IDs. Empty means no administrators.
-		"ADMIN_GITHUB_IDS": ""
-	},
-	"d1_databases": [
+		"vars": {
+			// Canonical HTTPS origin used for OAuth callback and same-site requests.
+			"APP_ORIGIN": "https://learn.boomdee.dpdns.org",
+			// Comma-separated GitHub numeric IDs. Empty means no administrators.
+			"ADMIN_GITHUB_IDS": "102970970"
+		},
+		"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "canarylearning",
