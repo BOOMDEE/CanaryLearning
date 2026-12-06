@@ -8,7 +8,7 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 
 > **项目状态：Early Development · Workers 接入代码已准备，尚未部署**
 >
-> 仓库包含五个 Web 学习切片、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。Cloudflare 资源、GitHub OAuth 凭据和真实应用域名尚未配置；OAuth、真实 D1/R2 读写和线上部署均未验证。
+> 仓库包含五个 Web 学习切片、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。专用 D1/R2 已创建，`learn.boomdee.dpdns.org` 已写入 Worker 配置；远端迁移、GitHub OAuth 凭据、Actions secrets 和线上部署尚未完成，因此真实登录与云端读写还未验证。
 
 ## 愿景
 
@@ -40,7 +40,7 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 
 - **当前 Web/Worker 代码**：React、TypeScript、Vite 与 Cloudflare Workers Static Assets；Worker API 负责 GitHub OAuth、会话、D1 元数据、R2 云快照和管理员汇总。登录后的本机数据按 GitHub 数字 ID 分区，R2 保存当前账号的 schema v2 JSON 快照。
 - **UI**：使用项目级 CSS 与 M3E 设计方向，不依赖 Tailwind、shadcn/ui 或额外图标库。
-- **尚未配置或实现**：Cloudflare 上的 CanaryLearning 专属 D1/R2 资源、OAuth secrets、正式域名、管理员 ID；KV、Durable Objects、队列与 AI Provider Adapter 仍属 Proposed。
+- **尚未完成**：已创建的专用 D1/R2 尚未应用远端 migration 或由 Worker 线上读取；GitHub OAuth secrets、管理员 ID、Actions secrets 与线上部署仍待配置。KV、Durable Objects、队列与 AI Provider Adapter 仍属 Proposed。
 
 ## 仓库结构
 
@@ -89,21 +89,21 @@ npm run db:migrate:local
 npm run worker:dev
 ```
 
-`wrangler.jsonc` 中的 D1 ID 与 `APP_ORIGIN` 是明确占位配置；本地预览未配置 OAuth secrets 时，登录端点会显示不可用。请勿把本地占位配置当作线上配置。
+`wrangler.jsonc` 已填写专用 D1 ID、R2 bucket 名与 `APP_ORIGIN=https://learn.boomdee.dpdns.org`；本地预览仍使用本地模拟资源，且缺少 OAuth secrets 时登录端点会显示不可用。自定义域名路由要等 Worker 部署后才会生效。
 
 若某个模块显示本地读取警告，该模块会阻止普通编辑写入，以免过滤后的记录覆盖无法识别的数据；当前没有内置修复工具。
 
 ## CI 验证
 
-`.github/workflows/ci.yml` 会在 `push` 和 `pull_request` 时运行 Web/Worker 校验测试、Web 类型检查与构建，以及本地 Wrangler Worker bundle dry-run；不连接线上资源、不部署。`.github/workflows/deploy-workers.yml` 已准备为仅在 `main` 分支推送或手动触发后先运行验证、应用远端 D1 migrations，再部署 Worker 与静态资源；此工作流尚未运行。
+`.github/workflows/ci.yml` 会在 `push` 和 `pull_request` 时运行 Web/Worker 校验测试、Web 类型检查与构建，以及本地 Wrangler Worker bundle dry-run；不连接线上资源、不部署。`.github/workflows/deploy-workers.yml` 只允许 `main` 推送或从 `main` 手动触发，并要求 `production` environment；Cloudflare secrets 仅注入远端迁移和部署步骤。此工作流尚未运行，GitHub Environment 是否配置审批人仍需检查。
 
 ## 环境变量
 
-`wrangler.jsonc` 只含非秘密配置模板：D1 数据库 ID 和 `APP_ORIGIN` 必须由维护者替换，管理员数字 ID 默认留空。OAuth Client ID/Secret 应以 Worker secret 配置；GitHub Actions 需要 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN` 仓库 secrets。任何真实 secret 都不应进入 Git。
+`wrangler.jsonc` 包含非秘密的 D1 数据库 ID、R2 bucket 名和正式来源域名；管理员数字 ID 默认留空。OAuth Client ID/Secret 应以 Worker secret 配置；GitHub Actions 需要 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN` secrets。任何真实 secret 都不应进入 Git。
 
 ## 部署方向
 
-运行目标为 Cloudflare Workers；D1 仅保存账号、会话、OAuth state 摘要和当前快照指针，私有 R2 使用独立 bucket `canarylearning-user-data` 保存每账号快照。当前没有创建这些线上资源、设置 OAuth secrets、部署或推送；`wrangler.jsonc` 的 D1 ID 与域名仍是占位值。自动部署只有在资源、真实域名、GitHub Actions secrets 和 OAuth 配置就绪、工作流进入 `main` 后才会执行。
+运行目标为 Cloudflare Workers；专用 D1 `canarylearning` 与私有 R2 `canarylearning-user-data` 已创建，`wrangler.jsonc` 已配置 D1 ID 和 `https://learn.boomdee.dpdns.org`。尚未应用远端 migration、设置 OAuth/Actions secrets 或部署 Worker；当前分支已推送，但 `main` 未改动。自动部署只有在 `main` 上通过检查且 secrets 已配置后才会执行。
 
 ## 参与贡献
 

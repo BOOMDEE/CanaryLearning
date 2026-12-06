@@ -1,6 +1,6 @@
 # Workers 登录、数据隔离与存储
 
-> **实现状态：本地实现与配置模板已准备；尚未连接真实 Cloudflare 资源或 GitHub OAuth。**本说明描述当前仓库代码，不代表真实 OAuth、D1/R2 读写、线上迁移或部署已验证。
+> **实现状态：Workers/OAuth 代码已准备，专用 Cloudflare D1/R2 已创建；GitHub OAuth secrets、远端 migration 与 Worker 部署仍未完成。**本说明描述当前仓库代码，不代表真实 OAuth、D1/R2 读写或线上部署已验证。
 
 ## 运行结构
 
@@ -13,9 +13,11 @@
 
 ## GitHub OAuth 与会话
 
-OAuth Web flow 只请求 `read:user`，使用随机 state 与 PKCE S256；state 通过带有效期条件的单条 `DELETE ... RETURNING` 原子消费，避免并发重放。回调固定到 `APP_ORIGIN`，服务端调用 GitHub `/user` 取得公开账号资料，随后不保存 GitHub access token；会话使用随机 256-bit token，只将 SHA-256 摘要存入 D1。浏览器 Cookie 为 `HttpOnly; Secure; SameSite=Lax; Path=/`，30 天有效；退出登录会从 D1 撤销该会话。以上仍未用真实 OAuth 凭据验证。
+OAuth Web flow 只请求 `read:user`，使用随机 state 与 PKCE S256；state 通过带有效期条件的单条 `UPDATE ... RETURNING` 原子标记消费，避免并发重放，并保留到过期以免回调后立即重置限额。每个来源 IP 在滚动 10 分钟内最多创建 10 个 OAuth state；限额检查与 state 插入合并为一条 D1 条件写入。回调固定到 `APP_ORIGIN`，服务端调用 GitHub `/user` 取得公开账号资料，随后不保存 GitHub access token；会话使用随机 256-bit token，只将 SHA-256 摘要存入 D1。浏览器 Cookie 为 `HttpOnly; Secure; SameSite=Lax; Path=/`，30 天有效；退出登录会从 D1 撤销该会话。以上仍未用真实 OAuth 凭据验证。
 
-部署的 GitHub OAuth App 需要把 Authorization callback URL 配置成 `APP_ORIGIN` 下的 `/api/auth/github/callback`。多个域名应先确认 GitHub OAuth App 的 callback URL 行为，不要假设每个预览域名都已允许。`wrangler.jsonc` 中的 `https://canarylearning.example.com` 是明确占位域名。
+限流键由 Cloudflare `CF-Connecting-IP` 在 Worker 内存中读取，并用从 GitHub OAuth Client Secret 派生的 HMAC 生成；D1 只保存 HMAC 摘要，不保存原始 IP。摘要仍是短期可关联的伪名数据，密钥轮换会在旧 state 过期前重置该来源的计数。过期 state 通过后续成功的登录发起请求清理；如果此后完全没有新的登录发起请求，过期行可能留在 D1 更久。精确 IP 限额可能让共享出口网络共同触发 429，也可能被 IPv6 地址轮换或分布式来源绕过。D1 方案减少同一来源可创建的 state，但每次尝试仍要执行一次限额查询；它不能替代 Cloudflare 边缘限流/WAF，也不能保证抵御分布式请求洪泛。
+
+部署的 GitHub OAuth App 需要把 Authorization callback URL 配置成 `https://learn.boomdee.dpdns.org/api/auth/github/callback`。目前 Worker 配置已将 `https://learn.boomdee.dpdns.org` 设为正式来源，并添加了对应 Custom Domain；DNS 记录与证书要等 Worker 部署时由 Cloudflare 创建。多个域名应先确认 GitHub OAuth App 的 callback URL 行为，不要假设每个预览域名都已允许。
 
 ## 管理员边界
 
@@ -25,13 +27,13 @@ OAuth Web flow 只请求 `read:user`，使用随机 state 与 PKCE S256；state 
 
 ## 还需维护者配置的项目
 
-1. 在用户确认后创建 CanaryLearning 专属 D1 数据库 `canarylearning`，将 Cloudflare 返回的真实数据库 ID 写入 `wrangler.jsonc`；创建私有 R2 bucket `canarylearning-user-data`。不得复用其他项目资源。仓库配置中的 D1 ID 是明确的待替换标记，不是有效资源 ID。
+1. CanaryLearning 专属 D1 数据库 `canarylearning` 和私有 R2 bucket `canarylearning-user-data` 已创建；真实 D1 ID 已写入 `wrangler.jsonc`。不得复用其他项目资源。尚未对远端 D1 应用 migration，也尚未部署绑定这两个资源的 Worker。
 2. 创建 GitHub OAuth App，保存 Client ID 与 Client Secret，然后通过 `wrangler secret put GITHUB_CLIENT_ID` 和 `wrangler secret put GITHUB_CLIENT_SECRET` 写入 Worker secrets。
 3. 为真实 OAuth 回调域名设置 GitHub App Authorization callback URL。Client ID/Secret 没有写入仓库。
-4. 在 GitHub Actions secrets 配置 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN`（需要部署 Worker 并应用 D1 migrations 的权限）。`deploy-workers.yml` 仅在 `main` 推送或手动触发后运行测试和构建，再应用远端 D1 migration 并部署 Worker；真实 ID、域名占位未替换时会提前失败。
+4. 在 GitHub Actions secrets 配置 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN`（需要部署 Worker 并应用 D1 migrations 的权限）。`deploy-workers.yml` 只允许 `main` 推送或从 `main` 手动触发，并要求 `production` environment；Cloudflare secrets 仅注入远端 migration 和部署步骤。GitHub Environment 的 required reviewers 与分支保护仍需在 GitHub 设置中确认。
 5. 将已确认的管理员 GitHub 数字 ID 加入 `ADMIN_GITHUB_IDS`；未设置时管理员区域不可访问。
 
-创建资源、写远端 migration、上传 Worker secrets 和线上部署均属于外部 Cloudflare 变更；本地代码阶段不会执行这些动作。
+写远端 migration、上传 Worker secrets、创建 Custom Domain DNS/证书与线上部署均属于外部 Cloudflare 变更；其中专用 D1/R2 已创建，但其余变更仍未执行。
 
 ## 本地命令
 

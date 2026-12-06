@@ -1,36 +1,44 @@
 {
-  "$schema": "./apps/web/node_modules/wrangler/config-schema.json",
-  "name": "canarylearning",
-  "main": "workers/src/index.ts",
-  "compatibility_date": "2026-12-06",
-  "workers_dev": true,
-  "vars": {
-    // Replace with the real canonical HTTPS origin before enabling OAuth.
-    "APP_ORIGIN": "https://canarylearning.example.com",
-    // Comma-separated GitHub numeric IDs. Empty means no administrators.
-    "ADMIN_GITHUB_IDS": ""
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "canarylearning",
-      "database_id": "REPLACE_WITH_CANARYLEARNING_D1_DATABASE_ID",
-      "migrations_dir": "workers/migrations"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "USER_DATA",
-      "bucket_name": "canarylearning-user-data"
-    }
-  ],
-  "assets": {
-    "directory": "./apps/web/dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "observability": {
-    "enabled": true
-  }
+	"$schema": "./apps/web/node_modules/wrangler/config-schema.json",
+	"name": "canarylearning",
+	"main": "workers/src/index.ts",
+	"compatibility_date": "2026-12-06",
+	"workers_dev": true,
+	"routes": [
+		{
+			"pattern": "learn.boomdee.dpdns.org",
+			"custom_domain": true
+		}
+	],
+	"vars": {
+		// Canonical HTTPS origin used for OAuth callback and same-site requests.
+		"APP_ORIGIN": "https://learn.boomdee.dpdns.org",
+		// Comma-separated GitHub numeric IDs. Empty means no administrators.
+		"ADMIN_GITHUB_IDS": ""
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "canarylearning",
+			"database_id": "00958c79-fd2c-48e9-99da-a8ccbd7a8565",
+			"migrations_dir": "workers/migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "USER_DATA",
+			"bucket_name": "canarylearning-user-data"
+		}
+	],
+	"assets": {
+		"directory": "./apps/web/dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"observability": {
+		"enabled": true
+	}
 }

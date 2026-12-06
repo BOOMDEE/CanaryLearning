@@ -6,6 +6,14 @@ import {
   MAX_CLOUD_BACKUP_SIZE_BYTES,
   type CloudBackupV2,
 } from './backup-validation';
+import {
+  consumeOAuthState,
+  createOAuthRateLimitKeyHash,
+  insertOAuthStateWithinLimit,
+  normalizeClientIp,
+  OAUTH_START_WINDOW_SECONDS,
+} from './oauth-rate-limit';
+import { consumeCloudWriteQuota } from './cloud-write-quota';
 
 interface Env {
   DB: D1Database;
@@ -188,6 +196,10 @@ async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
   if (new URL(request.url).origin !== origin) {
     return errorResponse(403, 'origin_rejected', '登录请求不属于配置的应用域名。');
   }
+  const clientIp = normalizeClientIp(request.headers.get('CF-Connecting-IP'));
+  if (!clientIp) {
+    return errorResponse(503, 'oauth_rate_limit_unavailable', '登录保护暂时不可用，请稍后重试。');
+  }
 
   const now = new Date();
   const state = randomToken();
@@ -195,13 +207,36 @@ async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
   const stateHash = await digestHex(state);
   const codeChallenge = await digestBase64Url(verifier);
   const expiresAt = new Date(now.getTime() + OAUTH_DURATION_MS).toISOString();
-
-  await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(now.toISOString()).run();
-  await env.DB.prepare(
-    'INSERT INTO oauth_states (state_hash, created_at, expires_at) VALUES (?, ?, ?)',
-  )
-    .bind(stateHash, now.toISOString(), expiresAt)
-    .run();
+  const createdAt = now.toISOString();
+  try {
+    const rateLimitKeyHash = await createOAuthRateLimitKeyHash(clientIp, env.GITHUB_CLIENT_SECRET!);
+    const admitted = await insertOAuthStateWithinLimit(env.DB, {
+      stateHash,
+      rateLimitKeyHash,
+      createdAt,
+      expiresAt,
+    });
+    if (!admitted) {
+      return jsonResponse(
+        { error: 'oauth_rate_limited', message: '登录请求过于频繁，请稍后再试。' },
+        429,
+        { 'Retry-After': String(OAUTH_START_WINDOW_SECONDS) },
+      );
+    }
+  } catch (error) {
+    console.error('oauth_start_rate_limit_unavailable', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return errorResponse(503, 'oauth_rate_limit_unavailable', '登录保护暂时不可用，请稍后重试。');
+  }
+  try {
+    await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(createdAt).run();
+  } catch (error) {
+    console.error('oauth_state_cleanup_unavailable', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return errorResponse(503, 'oauth_state_unavailable', '登录状态暂时无法保存，请稍后重试。');
+  }
 
   const callbackUrl = new URL('/api/auth/github/callback', origin);
   const authorizationUrl = new URL('https://github.com/login/oauth/authorize');
@@ -265,12 +300,9 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
 
   const now = new Date().toISOString();
   const stateHash = await digestHex(state);
-  const consumedState = await env.DB.prepare(
-    'DELETE FROM oauth_states WHERE state_hash = ? AND expires_at > ? RETURNING state_hash',
-  )
-    .bind(stateHash, now)
-    .first<{ state_hash: string }>();
-  if (!consumedState) return redirectWithAuthError(env, 'invalid_state');
+  if (!(await consumeOAuthState(env.DB, stateHash, now))) {
+    return redirectWithAuthError(env, 'invalid_state');
+  }
 
   const callbackUrl = new URL('/api/auth/github/callback', origin).toString();
   const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
@@ -519,6 +551,35 @@ async function handlePutCloudData(request: Request, env: Env): Promise<Response>
   const byteSize = encoder.encode(r2Body).byteLength;
   if (byteSize > MAX_CLOUD_BACKUP_SIZE_BYTES) {
     return errorResponse(413, 'payload_too_large', '云端快照不能超过 5 MiB。');
+  }
+
+  let quota: Awaited<ReturnType<typeof consumeCloudWriteQuota>>;
+  try {
+    quota = await consumeCloudWriteQuota(env.DB, user.id);
+  } catch (error) {
+    console.error('cloud_data_write_quota_unavailable', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return errorResponse(503, 'cloud_write_quota_unavailable', '云端同步保护暂时不可用，请稍后重试。');
+  }
+  if (!quota.allowed) {
+    const limitDescription =
+      quota.reason === 'daily'
+        ? '每日'
+        : quota.reason === 'burst'
+          ? '短时'
+          : quota.reason === 'both'
+            ? '短时和每日'
+            : '当前';
+    return jsonResponse(
+      {
+        error: 'cloud_write_rate_limited',
+        message: `${limitDescription}云端快照写入次数已达到上限；本次未写入云端，请在 ${quota.retryAfterSeconds} 秒后重试，本机数据仍保留。`,
+        retryAfterSeconds: quota.retryAfterSeconds,
+      },
+      429,
+      { 'Retry-After': String(quota.retryAfterSeconds) },
+    );
   }
 
   try {
