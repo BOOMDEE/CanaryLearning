@@ -35,7 +35,7 @@ jobs:
       - name: Run Web tests
         run: npm test
       - name: Run Worker validation tests
-        run: node --experimental-strip-types --test ../../workers/src/*.test.mjs
+        run: node --experimental-strip-types --experimental-sqlite --test ../../workers/src/*.test.mjs
       - name: Type-check Worker sources
         run: npx tsc -p ../../workers/tsconfig.json
       - name: Type-check and build Web assets
