@@ -1,6 +1,6 @@
 # Workers 登录、数据隔离与存储
 
-> **实现状态：Workers/OAuth 代码已准备，专用 Cloudflare D1/R2 已创建；GitHub OAuth secrets、远端 migration 与 Worker 部署仍未完成。**本说明描述当前仓库代码，不代表真实 OAuth、D1/R2 读写或线上部署已验证。
+> **实现状态：Worker 与静态站点已部署，远端 D1 migration 已应用，专用 R2 已绑定；管理员 ID 与资料已预置。GitHub OAuth Client ID/Secret 尚未配置，因此真实登录、会话与云端读写仍未验证。**本说明描述当前仓库代码和已实测的线上状态。
 
 ## 运行结构
 
@@ -17,23 +17,23 @@ OAuth Web flow 只请求 `read:user`，使用随机 state 与 PKCE S256；state 
 
 限流键由 Cloudflare `CF-Connecting-IP` 在 Worker 内存中读取，并用从 GitHub OAuth Client Secret 派生的 HMAC 生成；D1 只保存 HMAC 摘要，不保存原始 IP。摘要仍是短期可关联的伪名数据，密钥轮换会在旧 state 过期前重置该来源的计数。过期 state 通过后续成功的登录发起请求清理；如果此后完全没有新的登录发起请求，过期行可能留在 D1 更久。精确 IP 限额可能让共享出口网络共同触发 429，也可能被 IPv6 地址轮换或分布式来源绕过。D1 方案减少同一来源可创建的 state，但每次尝试仍要执行一次限额查询；它不能替代 Cloudflare 边缘限流/WAF，也不能保证抵御分布式请求洪泛。
 
-部署的 GitHub OAuth App 需要把 Authorization callback URL 配置成 `https://learn.boomdee.dpdns.org/api/auth/github/callback`。目前 Worker 配置已将 `https://learn.boomdee.dpdns.org` 设为正式来源，并添加了对应 Custom Domain；DNS 记录与证书要等 Worker 部署时由 Cloudflare 创建。多个域名应先确认 GitHub OAuth App 的 callback URL 行为，不要假设每个预览域名都已允许。
+GitHub OAuth App 的 Authorization callback URL 必须是 `https://learn.boomdee.dpdns.org/api/auth/github/callback`。Worker 已绑定 `https://learn.boomdee.dpdns.org` 并部署，首页可正常访问；真实登录仍需设置 OAuth 凭据并实测。多个域名应先确认 GitHub OAuth App 的 callback URL 行为，不要假设每个预览域名都已允许。
 
 ## 管理员边界
 
 只有 `ADMIN_GITHUB_IDS` 明确列出的 GitHub 数字 ID 才具有管理员权限；默认空值意味着没有管理员。管理员 API 只返回账号公开资料（GitHub ID、login、显示名、头像、创建时间）以及全局账号总数、具有快照的账号数和当前快照字节总量。管理员 API 不返回学习记录，也没有读取任何个人学习内容的查询接口。R2 对象键、用户数据与快照正文不会出现在管理员接口中。
 
-如需配置管理员，先让指定账号登录一次，再从 GitHub 用户资料确认其数字 ID，并把该 ID 加入 `wrangler.jsonc` 的 `ADMIN_GITHUB_IDS`；多个 ID 用逗号分隔。不要把 GitHub access token 当作管理员 ID。
+`BOOMDEE` 的公开 GitHub 数字 ID 已核对为 `102970970`，并已配置为管理员；对应 D1 资料记录已预置，显示名存于 Worker secret。该记录不会创建登录会话；账号仍须通过 GitHub OAuth 完成身份验证。其他管理员应先核对 GitHub 数字 ID，再将其加入 `ADMIN_GITHUB_IDS`；多个 ID 用逗号分隔。不要把 GitHub access token 当作管理员 ID。
 
 ## 还需维护者配置的项目
 
-1. CanaryLearning 专属 D1 数据库 `canarylearning` 和私有 R2 bucket `canarylearning-user-data` 已创建；真实 D1 ID 已写入 `wrangler.jsonc`。不得复用其他项目资源。尚未对远端 D1 应用 migration，也尚未部署绑定这两个资源的 Worker。
-2. 创建 GitHub OAuth App，保存 Client ID 与 Client Secret，然后通过 `wrangler secret put GITHUB_CLIENT_ID` 和 `wrangler secret put GITHUB_CLIENT_SECRET` 写入 Worker secrets。
-3. 为真实 OAuth 回调域名设置 GitHub App Authorization callback URL。Client ID/Secret 没有写入仓库。
+1. CanaryLearning 专属 D1 数据库 `canarylearning` 和私有 R2 bucket `canarylearning-user-data` 已创建；真实 D1 ID 已写入 `wrangler.jsonc`，三条远端 migration 已应用，Worker 已绑定二者并部署。云端读写仍须在登录可用后验证。
+2. 仍需配置 GitHub OAuth App Client ID 与 Client Secret，并通过 `wrangler secret put GITHUB_CLIENT_ID` 和 `wrangler secret put GITHUB_CLIENT_SECRET` 写入 Worker secrets。
+3. OAuth App 的 Authorization callback URL 必须设为 `https://learn.boomdee.dpdns.org/api/auth/github/callback`。Client ID/Secret 不得写入仓库。
 4. 在 GitHub Actions secrets 配置 `CLOUDFLARE_ACCOUNT_ID` 与最小权限 `CLOUDFLARE_API_TOKEN`（需要部署 Worker 并应用 D1 migrations 的权限）。`deploy-workers.yml` 只允许 `main` 推送或从 `main` 手动触发，并要求 `production` environment；Cloudflare secrets 仅注入远端 migration 和部署步骤。GitHub Environment 的 required reviewers 与分支保护仍需在 GitHub 设置中确认。
-5. 将已确认的管理员 GitHub 数字 ID 加入 `ADMIN_GITHUB_IDS`；未设置时管理员区域不可访问。
+5. 管理员 GitHub 数字 ID `102970970` 已配置，资料已在 D1 预置；登录会话仍须由本人完成 GitHub OAuth 登录后创建。
 
-写远端 migration、上传 Worker secrets、创建 Custom Domain DNS/证书与线上部署均属于外部 Cloudflare 变更；其中专用 D1/R2 已创建，但其余变更仍未执行。
+专用 D1 migration、管理员资料、Worker、Custom Domain 路由与管理员显示名 secret 已配置。OAuth 凭据尚待输入，GitHub Actions secrets 也未设置；真实 OAuth 与云同步功能仍未验证。此 Worker 由 Wrangler 直接部署，未绕过或更改只允许 `main` 的 Actions 部署条件。
 
 ## 本地命令
 
