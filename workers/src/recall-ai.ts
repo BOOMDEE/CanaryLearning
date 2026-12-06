@@ -24,6 +24,20 @@ export type RecallAiQuotaResult =
   | { allowed: true }
   | { allowed: false; scope: 'user' | 'project'; retryAfterSeconds: number };
 
+export type RecallAiDraftParseFailureReason =
+  | 'missing-response-text'
+  | 'invalid-json'
+  | 'invalid-draft-structure'
+  | 'invalid-card-count'
+  | 'invalid-card-fields'
+  | 'invalid-card-content'
+  | 'evidence-mismatch'
+  | 'duplicate-question';
+
+export type RecallAiDraftParseResult =
+  | { valid: true; drafts: RecallAiDraft[] }
+  | { valid: false; reason: RecallAiDraftParseFailureReason };
+
 export function parseRecallSourceText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const sourceText = value.trim();
@@ -56,18 +70,38 @@ function modelResponseText(result: unknown): string | null {
   return typeof firstChoice.message.content === 'string' ? firstChoice.message.content : null;
 }
 
-export function parseRecallAiDrafts(result: unknown, sourceText: string): RecallAiDraft[] | null {
+function evidenceMatchesSource(sourceText: string, evidence: string): boolean {
+  const normalizedSource = sourceText.normalize('NFC');
+  const normalizedEvidence = evidence.normalize('NFC');
+  const collapseWhitespace = (value: string) => value.replace(/\s+/gu, ' ').trim();
+
+  if (collapseWhitespace(normalizedSource).includes(collapseWhitespace(normalizedEvidence))) {
+    return true;
+  }
+
+  // Models may omit a pasted line break when copying a quote. Ignore only line-break
+  // characters in this fallback; words, punctuation, and horizontal spaces stay exact.
+  const sourceWithoutLineBreaks = normalizedSource.replace(/[\r\n\u2028\u2029]/gu, '');
+  const evidenceWithoutLineBreaks = normalizedEvidence.replace(/[\r\n\u2028\u2029]/gu, '');
+  return sourceWithoutLineBreaks.includes(evidenceWithoutLineBreaks);
+}
+
+export function parseRecallAiDrafts(result: unknown, sourceText: string): RecallAiDraftParseResult {
   const responseText = modelResponseText(result);
-  if (responseText === null) return null;
+  if (responseText === null) return { valid: false, reason: 'missing-response-text' };
 
   let decoded: unknown;
   try {
     decoded = parseJsonResponse(responseText);
   } catch {
-    return null;
+    return { valid: false, reason: 'invalid-json' };
   }
-  if (!isObject(decoded) || !Array.isArray(decoded.cards)) return null;
-  if (decoded.cards.length < 2 || decoded.cards.length > MAX_RECALL_AI_DRAFTS) return null;
+  if (!isObject(decoded) || !Array.isArray(decoded.cards)) {
+    return { valid: false, reason: 'invalid-draft-structure' };
+  }
+  if (decoded.cards.length < 2 || decoded.cards.length > MAX_RECALL_AI_DRAFTS) {
+    return { valid: false, reason: 'invalid-card-count' };
+  }
 
   const drafts: RecallAiDraft[] = [];
   const seenQuestions = new Set<string>();
@@ -78,7 +112,7 @@ export function parseRecallAiDrafts(result: unknown, sourceText: string): Recall
       typeof entry.answer !== 'string' ||
       typeof entry.evidence !== 'string'
     ) {
-      return null;
+      return { valid: false, reason: 'invalid-card-fields' };
     }
 
     const question = entry.question.trim();
@@ -92,17 +126,35 @@ export function parseRecallAiDrafts(result: unknown, sourceText: string): Recall
       answer.length < 2 ||
       savedAnswerLength > 2_400 ||
       evidence.length < 4 ||
-      evidence.length > 180 ||
-      !sourceText.includes(evidence) ||
-      seenQuestions.has(normalizedQuestion)
+      evidence.length > 180
     ) {
-      return null;
+      return { valid: false, reason: 'invalid-card-content' };
+    }
+    if (!evidenceMatchesSource(sourceText, evidence)) {
+      return { valid: false, reason: 'evidence-mismatch' };
+    }
+    if (seenQuestions.has(normalizedQuestion)) {
+      return { valid: false, reason: 'duplicate-question' };
     }
 
     seenQuestions.add(normalizedQuestion);
     drafts.push({ question, answer, evidence });
   }
-  return drafts;
+  return { valid: true, drafts };
+}
+
+export function recallAiOutputFailureMessage(reason: RecallAiDraftParseFailureReason): string {
+  switch (reason) {
+    case 'evidence-mismatch':
+      return 'AI 返回的原文依据无法在材料中核对；草稿未保存，本次生成已计入每日用量。请换用更完整、连贯的文本后再试。';
+    case 'invalid-card-count':
+      return 'AI 未能生成 2–5 道符合要求的题目；草稿未保存，本次生成已计入每日用量。可提供更完整的材料后再试。';
+    case 'invalid-json':
+    case 'missing-response-text':
+      return 'AI 返回内容格式无法读取；草稿未保存，本次生成已计入每日用量。请稍后重试。';
+    default:
+      return 'AI 返回的题目未通过格式或完整性检查；草稿未保存，本次生成已计入每日用量。请稍后重试。';
+  }
 }
 
 export async function consumeRecallAiQuota(

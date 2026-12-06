@@ -22,6 +22,7 @@ export function RecallAiGenerator({
   const [selected, setSelected] = useState<boolean[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [sourceInputInvalid, setSourceInputInvalid] = useState(false);
   const [status, setStatus] = useState('');
 
   const selectedCount = selected.filter(Boolean).length;
@@ -32,14 +33,17 @@ export function RecallAiGenerator({
     const cleanedSource = sourceText.trim();
     if (cleanedSource.length < MIN_RECALL_SOURCE_LENGTH) {
       setError(`请至少提供 ${MIN_RECALL_SOURCE_LENGTH} 个字符的学习文本。`);
+      setSourceInputInvalid(true);
       return;
     }
     if (cleanedSource.length > MAX_RECALL_SOURCE_LENGTH) {
       setError(`学习文本不能超过 ${MAX_RECALL_SOURCE_LENGTH} 个字符。`);
+      setSourceInputInvalid(true);
       return;
     }
 
     setError('');
+    setSourceInputInvalid(false);
     setStatus('');
     setIsGenerating(true);
     try {
@@ -51,7 +55,7 @@ export function RecallAiGenerator({
       setError(
         requestError instanceof ApiRequestError
           ? requestError.message
-          : '生成请求未完成，请检查网络后重试。',
+          : '生成请求未完成；若请求已到达服务器，可能已计入每日用量。请检查网络状态后再决定是否重试。',
       );
     } finally {
       setIsGenerating(false);
@@ -67,6 +71,7 @@ export function RecallAiGenerator({
     setSelected([]);
     setSourceText('');
     setError('');
+    setSourceInputInvalid(false);
     setStatus(`已将 ${selectedDrafts.length} 张草稿加入问答卡；练习前仍可逐张编辑。`);
   }
 
@@ -115,9 +120,10 @@ export function RecallAiGenerator({
           onChange={(event) => {
             setSourceText(event.target.value);
             setError('');
+            setSourceInputInvalid(false);
           }}
           placeholder="粘贴一段你正在学习的短文本。生成的问题、答案和依据会先供你检查，不会自动加入卡片。"
-          aria-invalid={Boolean(error)}
+          aria-invalid={sourceInputInvalid}
           aria-describedby={error ? 'recall-ai-source-hint recall-ai-error' : 'recall-ai-source-hint'}
         />
         <div className="recall-ai-field-meta">

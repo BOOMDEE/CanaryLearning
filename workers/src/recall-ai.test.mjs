@@ -11,6 +11,7 @@ import {
   consumeRecallAiQuota,
   parseRecallAiDrafts,
   parseRecallSourceText,
+  recallAiOutputFailureMessage,
 } from './recall-ai.ts';
 
 const sourceText =
@@ -98,41 +99,102 @@ test('source text validation trims input and enforces clear character bounds', (
   assert.equal(parseRecallSourceText('x'.repeat(MAX_RECALL_SOURCE_LENGTH))?.length, MAX_RECALL_SOURCE_LENGTH);
 });
 
-test('draft parsing accepts only concise cards with evidence copied from source text', () => {
-  assert.deepEqual(parseRecallAiDrafts(response(validDrafts), sourceText), validDrafts);
-  assert.deepEqual(parseRecallAiDrafts(chatResponse(validDrafts), sourceText), validDrafts);
-  assert.equal(parseRecallAiDrafts({ choices: [{ message: { content: 'not JSON' } }] }, sourceText), null);
-  assert.equal(
+test('draft parsing classifies malformed output and keeps strict evidence checks', () => {
+  assert.deepEqual(parseRecallAiDrafts(response(validDrafts), sourceText), {
+    valid: true,
+    drafts: validDrafts,
+  });
+  assert.deepEqual(parseRecallAiDrafts(chatResponse(validDrafts), sourceText), {
+    valid: true,
+    drafts: validDrafts,
+  });
+  assert.deepEqual(parseRecallAiDrafts({ response: 'not JSON' }, sourceText), {
+    valid: false,
+    reason: 'invalid-json',
+  });
+  assert.deepEqual(parseRecallAiDrafts({ choices: [{ message: { content: 'not JSON' } }] }, sourceText), {
+    valid: false,
+    reason: 'invalid-json',
+  });
+  assert.deepEqual(
     parseRecallAiDrafts(
       response([validDrafts[0], { ...validDrafts[1], answer: '答'.repeat(2_400) }]),
       sourceText,
     ),
-    null,
+    { valid: false, reason: 'invalid-card-content' },
   );
   assert.deepEqual(
-    parseRecallAiDrafts({ response: `\`\`\`json\n${JSON.stringify({ cards: validDrafts })}\n\`\`\`` }, sourceText),
-    validDrafts,
-  );
-  assert.equal(parseRecallAiDrafts({ response: 'not JSON' }, sourceText), null);
-  assert.equal(parseRecallAiDrafts(response(validDrafts.slice(0, 1)), sourceText), null);
-  assert.equal(
     parseRecallAiDrafts(
-      response([
-        validDrafts[0],
-        { ...validDrafts[1], evidence: '材料里没有的内容' },
-      ]),
+      { response: `\`\`\`json\n${JSON.stringify({ cards: validDrafts })}\n\`\`\`` },
       sourceText,
     ),
-    null,
+    { valid: true, drafts: validDrafts },
   );
-  assert.equal(
+  assert.deepEqual(parseRecallAiDrafts({ response: '{"unexpected":true}' }, sourceText), {
+    valid: false,
+    reason: 'invalid-draft-structure',
+  });
+  assert.deepEqual(parseRecallAiDrafts(response(validDrafts.slice(0, 1)), sourceText), {
+    valid: false,
+    reason: 'invalid-card-count',
+  });
+  assert.deepEqual(
+    parseRecallAiDrafts(
+      response([validDrafts[0], { ...validDrafts[1], evidence: '材料里没有的内容' }]),
+      sourceText,
+    ),
+    { valid: false, reason: 'evidence-mismatch' },
+  );
+  assert.deepEqual(
     parseRecallAiDrafts(
       response([validDrafts[0], { ...validDrafts[1], question: validDrafts[0].question }]),
       sourceText,
     ),
-    null,
+    { valid: false, reason: 'duplicate-question' },
   );
-  assert.equal(parseRecallAiDrafts({ response: JSON.stringify({ cards: [] }) }, sourceText), null);
+  assert.deepEqual(parseRecallAiDrafts({ response: JSON.stringify({ cards: [] }) }, sourceText), {
+    valid: false,
+    reason: 'invalid-card-count',
+  });
+  assert.deepEqual(parseRecallAiDrafts({ response: 42 }, sourceText), {
+    valid: false,
+    reason: 'missing-response-text',
+  });
+  assert.match(recallAiOutputFailureMessage('evidence-mismatch'), /原文依据无法在材料中核对/u);
+  assert.match(recallAiOutputFailureMessage('invalid-json'), /格式无法读取/u);
+  assert.match(recallAiOutputFailureMessage('invalid-json'), /已计入每日用量/u);
+});
+
+test('model evidence copied across a pasted line break is accepted without relaxing text or punctuation checks', () => {
+  const wrappedSource = '叶绿体是光合作用的场所。\r\n在光照下，植物吸收二氧化碳和水。';
+  const modelDrafts = [
+    {
+      question: '光合作用在哪里进行？',
+      answer: '在叶绿体中进行。',
+      evidence: '叶绿体是光合作用的场所。在光照下',
+    },
+    {
+      question: '植物吸收什么？',
+      answer: '二氧化碳和水。',
+      evidence: '植物吸收二氧化碳和水',
+    },
+  ];
+  const modelOutput = response(modelDrafts);
+
+  assert.equal(wrappedSource.includes(modelDrafts[0].evidence), false);
+  assert.deepEqual(parseRecallAiDrafts(modelOutput, wrappedSource), {
+    valid: true,
+    drafts: modelDrafts,
+  });
+
+  const changedPunctuation = [
+    { ...modelDrafts[0], evidence: '叶绿体是光合作用的场所；在光照下' },
+    modelDrafts[1],
+  ];
+  assert.deepEqual(parseRecallAiDrafts(response(changedPunctuation), wrappedSource), {
+    valid: false,
+    reason: 'evidence-mismatch',
+  });
 });
 
 test('per-account and project daily quotas are atomic and refund project capacity for a capped account', async () => {
