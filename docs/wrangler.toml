@@ -1,9 +1,8 @@
 name = "canarylearning-docs"
 compatibility_date = "2026-12-11"
 
-routes = [
-  { pattern = "docs.canarylearning.boomdee.dpdns.org", custom_domain = true }
-]
+# The custom domain is managed in Cloudflare, not by this deploy token.
+workers_dev = false
 
 [assets]
 directory = "./.vitepress/dist"
