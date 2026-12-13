@@ -34,6 +34,7 @@ import {
   RECALL_AI_MIN_TEMPERATURE,
   RECALL_AI_MODEL_CHOICES,
   RECALL_AI_MODEL,
+  type RecallAiModel,
 } from './recall-ai';
 
 interface Env {
@@ -49,6 +50,17 @@ interface Env {
   VOIDID_ISSUER?: string;
   VOIDID_CLIENT_ID?: string;
   VOIDID_CLIENT_SECRET?: string;
+}
+
+// The Workers types expose model-specific overloads, while the allowed model
+// is selected from the validated user settings at runtime. Keep that narrow
+// boundary here so the validated model union is not inferred as `never`.
+function runConfiguredAi(ai: Ai, model: RecallAiModel, inputs: Record<string, unknown>) {
+  const run = ai.run as unknown as (
+    model: RecallAiModel,
+    inputs: Record<string, unknown>,
+  ) => Promise<unknown>;
+  return run.call(ai, model, inputs);
 }
 
 interface UserRow {
@@ -907,7 +919,7 @@ async function handleGenerateRecallCards(request: Request, env: Env): Promise<Re
         ? { max_completion_tokens: settings.outputTokens, store: false }
         : { max_tokens: settings.outputTokens }),
     };
-    result = await env.AI.run(settings.model, modelOptions);
+    result = await runConfiguredAi(env.AI, settings.model, modelOptions);
   } catch (error) {
     console.error('recall_ai_inference_failed', {
       errorName: error instanceof Error ? error.name : 'UnknownError',
@@ -979,7 +991,7 @@ async function handleGenerateClozeExercises(request: Request, env: Env): Promise
 
   let result: unknown;
   try {
-    result = await env.AI.run(settings.model, {
+    result = await runConfiguredAi(env.AI, settings.model, {
       messages: [
         {
           role: 'system',
