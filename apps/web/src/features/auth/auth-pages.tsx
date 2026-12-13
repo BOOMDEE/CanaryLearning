@@ -1,3 +1,6 @@
+import { ThreeUiCommunityDotBorderButton } from './threeui-community-dot-border-button';
+import './threeui-community-dot-border-button.css';
+
 interface SignInPageProps {
   oauthAvailable: boolean;
   voididAvailable: boolean;
@@ -65,16 +68,16 @@ export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, s
           {authMessage && <p className="auth-notice" role="status">{authMessage}</p>}
 
           {voididAvailable && (
-            <a className="button button-primary auth-login-button" href="/api/auth/voidid">
+            <ThreeUiCommunityDotBorderButton className="button button-primary auth-login-button" href="/api/auth/voidid">
               <span aria-hidden="true">↗</span>
               使用 VoidID 登录（主要方式）
-            </a>
+            </ThreeUiCommunityDotBorderButton>
           )}
           {githubAvailable ? (
-            <a className="button button-secondary auth-login-button" href="/api/auth/github">
+            <ThreeUiCommunityDotBorderButton className="button button-secondary auth-login-button" href="/api/auth/github">
               <span aria-hidden="true">◉</span>
               使用 GitHub 登录（备用）
-            </a>
+            </ThreeUiCommunityDotBorderButton>
           ) : (
             <div className="auth-unavailable" role="status">
               <strong>GitHub 登录暂不可用</strong>
