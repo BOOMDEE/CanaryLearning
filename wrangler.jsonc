@@ -15,6 +15,9 @@
 		"APP_ORIGIN": "https://learn.boomdee.dpdns.org",
 		// Comma-separated GitHub numeric IDs. Empty means no administrators.
 		"ADMIN_GITHUB_IDS": "102970970"
+			// VoidID OIDC is intentionally configured by the deployer as Worker secrets:
+			// VOIDID_ISSUER, VOIDID_CLIENT_ID, VOIDID_CLIENT_SECRET.
+			// The callback is derived from APP_ORIGIN: /api/auth/voidid/callback.
 	},
 	"d1_databases": [
 		{

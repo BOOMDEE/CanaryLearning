@@ -8,7 +8,7 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 
 > **项目状态：Early Development · 基础 Worker 已部署；Recall Studio 的 Workers AI 接入代码已准备，尚未部署**
 >
-> 仓库包含五个 Web 学习切片、Recall Studio 的来源文本 AI 出题草稿、GitHub OAuth/会话 API、按 GitHub 数字 ID 隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。AI 原文仅在用户主动生成时发送给 Workers AI，不写入 CanaryLearning 学习数据；AI 配额表只记录账号标识、UTC 时间窗和每日计数，生成结果先由用户审阅，再选择保存。专用 D1/R2 已创建，三条既有远端 migration 已应用，基础 Worker 与静态站点已部署到 `https://learn.boomdee.dpdns.org`。AI 配额 migration `0004` 和 Workers AI 接入尚未部署，本次未执行真实推理。管理员 GitHub ID 已配置，资料记录已预置；GitHub OAuth Client ID/Secret 尚未配置，因此真实登录与云端读写还未验证；GitHub Actions secrets 仍待配置。
+> 仓库包含五个 Web 学习切片、Recall Studio 的来源文本 AI 出题草稿、VoidID OIDC（部署者配置）与 GitHub OAuth 回退/会话 API、按身份提供方独立键隔离的浏览器存储、D1 账号/会话/版本元数据、私有 R2 快照以及只看账号资料和汇总统计的管理员区域代码。前端仍以本机 `localStorage` 为工作副本，云同步使用 schema v2 快照。AI 原文仅在用户主动生成时发送给 Workers AI，不写入 CanaryLearning 学习数据；AI 配额表只记录账号标识、UTC 时间窗和每日计数，生成结果先由用户审阅，再选择保存。专用 D1/R2 已创建，三条既有远端 migration 已应用，基础 Worker 与静态站点已部署到 `https://learn.boomdee.dpdns.org`。AI 配额 migration `0004` 和 Workers AI 接入尚未部署，本次未执行真实推理。管理员 GitHub ID 已配置，资料记录已预置；VoidID 与 GitHub OAuth 的真实 client/回调尚未配置，因此真实登录与云端读写还未验证；GitHub Actions secrets 仍待配置。
 
 ## 愿景
 
@@ -38,7 +38,7 @@ CanaryLearning 是一个面向所有学习者的 AI 驱动学习平台项目，�
 
 ## 技术方向与当前实现
 
-- **当前 Web/Worker 代码**：React、TypeScript、Vite 与 Cloudflare Workers Static Assets；Worker API 负责 GitHub OAuth、会话、D1 元数据、R2 云快照和管理员汇总。登录后的本机数据按 GitHub 数字 ID 分区，R2 保存当前账号的 schema v2 JSON 快照。
+- **当前 Web/Worker 代码**：React、TypeScript、Vite 与 Cloudflare Workers Static Assets；Worker API 负责 VoidID OIDC、GitHub OAuth 回退、会话、D1 元数据、R2 云快照和管理员汇总。登录后的本机数据按 GitHub 数字 ID 分区，R2 保存当前账号的 schema v2 JSON 快照。
 - **UI**：使用项目级 CSS 与 M3E 设计方向，不依赖 Tailwind、shadcn/ui 或额外图标库。
 - **尚未完成**：GitHub OAuth Client ID/Secret 尚未设置，真实登录、会话和跨设备云端读写仍未验证；GitHub Actions secrets 尚未配置。Workers AI binding 与配额 migration `0004` 仅在代码中，尚未部署或应用；没有执行真实推理。KV、Durable Objects、队列与多 Provider Adapter 仍属 Proposed。
 

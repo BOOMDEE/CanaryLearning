@@ -119,9 +119,15 @@ export async function getAuthSession(): Promise<AuthSessionResponse> {
   return parseResponse<AuthSessionResponse>(response);
 }
 
-export async function getAuthAvailability(): Promise<{ available: boolean }> {
+export interface AuthAvailabilityResponse {
+  available: boolean;
+  voididAvailable: boolean;
+  githubAvailable: boolean;
+}
+
+export async function getAuthAvailability(): Promise<AuthAvailabilityResponse> {
   const response = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
-  return parseResponse<{ available: boolean }>(response);
+  return parseResponse<AuthAvailabilityResponse>(response);
 }
 
 export async function endSession(): Promise<void> {

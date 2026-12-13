@@ -20,7 +20,7 @@ const SESSION_CHANGE_SIGNAL = 'canarylearning-auth-session-change';
 
 type AuthView =
   | { kind: 'loading' }
-  | { kind: 'sign-in'; available: boolean; error: string | null }
+  | { kind: 'sign-in'; available: boolean; voididAvailable: boolean; githubAvailable: boolean; error: string | null }
   | { kind: 'profile'; user: AuthUser; profile: UserProfile | null }
   | { kind: 'claim'; user: AuthUser; accountHasData: boolean; error: string | null }
   | { kind: 'authenticated'; user: AuthUser }
@@ -59,14 +59,16 @@ export function AuthApp({ children }: AuthAppProps) {
     try {
       const [session, availability] = await Promise.all([
         getAuthSession(),
-        getAuthAvailability().catch(() => ({ available: false })),
+        getAuthAvailability().catch(() => ({ available: false, voididAvailable: false, githubAvailable: false })),
       ]);
       const available = availability.available;
+      const voididAvailable = availability.voididAvailable;
+      const githubAvailable = availability.githubAvailable;
 
       if (!session.authenticated || !session.user) {
         activeUserId.current = null;
         setLearningStorageAccount(null);
-        setView({ kind: 'sign-in', available, error: null });
+        setView({ kind: 'sign-in', available, voididAvailable, githubAvailable, error: null });
         return;
       }
 
@@ -144,7 +146,7 @@ export function AuthApp({ children }: AuthAppProps) {
       await endSession();
       activeUserId.current = null;
       setLearningStorageAccount(null);
-      setView({ kind: 'sign-in', available: true, error: null });
+      setView({ kind: 'sign-in', available: true, voididAvailable: true, githubAvailable: true, error: null });
       announceSessionChange();
     } catch (error) {
       setView({ kind: 'error', message: `退出登录未成功：${describeServiceError(error)}` });
@@ -205,6 +207,8 @@ export function AuthApp({ children }: AuthAppProps) {
     return (
       <SignInPage
         oauthAvailable={view.available}
+        voididAvailable={view.voididAvailable}
+        githubAvailable={view.githubAvailable}
         serviceError={view.error}
         onRetry={() => void refreshSession()}
       />

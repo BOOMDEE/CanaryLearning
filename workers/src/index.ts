@@ -46,6 +46,9 @@ interface Env {
   ADMIN_GITHUB_IDS?: string;
   ADMIN_DISPLAY_NAME?: string;
   APP_ORIGIN?: string;
+  VOIDID_ISSUER?: string;
+  VOIDID_CLIENT_ID?: string;
+  VOIDID_CLIENT_SECRET?: string;
 }
 
 interface UserRow {
@@ -78,6 +81,7 @@ const SESSION_DURATION_SECONDS = 30 * 24 * 60 * 60;
 const OAUTH_DURATION_SECONDS = 10 * 60;
 const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
 const OAUTH_DURATION_MS = OAUTH_DURATION_SECONDS * 1000;
+const VOIDID_COOKIE = '__Host-canarylearning_voidid';
 const encoder = new TextEncoder();
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
@@ -209,6 +213,79 @@ function publicUser(user: UserRow, env: Env) {
     createdAt: user.created_at,
     isAdmin: isAdmin(user, env),
   };
+}
+
+function voidIdIssuer(env: Env): string | null {
+  const value = env.VOIDID_ISSUER?.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.pathname.endsWith('/') || url.username || url.password || url.search || url.hash) return null;
+    return url.toString();
+  } catch { return null; }
+}
+
+function voidIdConfigured(env: Env): boolean {
+  return Boolean(voidIdIssuer(env) && env.VOIDID_CLIENT_ID?.trim() && env.VOIDID_CLIENT_SECRET?.trim() && env.DB && env.USER_DATA && canonicalOrigin(env));
+}
+
+async function voidIdDiscovery(env: Env): Promise<{ authorization_endpoint: string; token_endpoint: string; userinfo_endpoint: string } | null> {
+  const issuer = voidIdIssuer(env);
+  if (!issuer) return null;
+  const response = await fetch(`${issuer}/.well-known/openid-configuration`, { headers: { Accept: 'application/json' } });
+  if (!response.ok) return null;
+  const payload: unknown = await response.json();
+  if (!isObject(payload) || typeof payload.authorization_endpoint !== 'string' || typeof payload.token_endpoint !== 'string' || typeof payload.userinfo_endpoint !== 'string') return null;
+  return { authorization_endpoint: payload.authorization_endpoint, token_endpoint: payload.token_endpoint, userinfo_endpoint: payload.userinfo_endpoint };
+}
+
+async function handleVoidIdStart(request: Request, env: Env): Promise<Response> {
+  if (!voidIdConfigured(env)) return errorResponse(503, 'voidid_unavailable', 'VoidID 尚未配置。');
+  const discovery = await voidIdDiscovery(env);
+  if (!discovery) return errorResponse(503, 'voidid_unavailable', 'VoidID 发现服务暂时不可达；请使用备用登录。');
+  const origin = canonicalOrigin(env)!;
+  const state = randomToken();
+  const verifier = randomToken();
+  const stateHash = await digestHex(state);
+  const expiresAt = new Date(Date.now() + OAUTH_DURATION_MS).toISOString();
+  await env.DB.prepare('INSERT INTO oauth_states (state_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(stateHash, new Date().toISOString(), expiresAt).run();
+  const url = new URL(discovery.authorization_endpoint);
+  url.searchParams.set('client_id', env.VOIDID_CLIENT_ID!.trim());
+  url.searchParams.set('redirect_uri', new URL('/api/auth/voidid/callback', origin).toString());
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', 'openid profile');
+  url.searchParams.set('state', state);
+  url.searchParams.set('code_challenge', await digestBase64Url(verifier));
+  url.searchParams.set('code_challenge_method', 'S256');
+  return new Response(null, { status: 302, headers: { Location: url.toString(), 'Set-Cookie': secureCookie(VOIDID_COOKIE, `${state}.${verifier}`, OAUTH_DURATION_SECONDS), 'Cache-Control': 'no-store' } });
+}
+
+async function handleVoidIdCallback(request: Request, env: Env): Promise<Response> {
+  if (!voidIdConfigured(env)) return errorResponse(503, 'voidid_unavailable', 'VoidID 尚未配置。');
+  const discovery = await voidIdDiscovery(env);
+  if (!discovery) return redirectWithAuthError(env, 'voidid_unavailable');
+  const url = new URL(request.url);
+  const state = url.searchParams.get('state'); const code = url.searchParams.get('code');
+  const [cookieState, verifier, extra] = (readCookie(request, VOIDID_COOKIE) ?? '').split('.');
+  if (!state || !code || !cookieState || !verifier || extra !== undefined || state !== cookieState) return redirectWithAuthError(env, 'voidid_invalid_state');
+  if (!(await consumeOAuthState(env.DB, await digestHex(state), new Date().toISOString()))) return redirectWithAuthError(env, 'voidid_invalid_state');
+  const tokenResponse = await fetch(discovery.token_endpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: env.VOIDID_CLIENT_ID!.trim(), client_secret: env.VOIDID_CLIENT_SECRET!.trim(), code, redirect_uri: new URL('/api/auth/voidid/callback', canonicalOrigin(env)!).toString(), code_verifier: verifier }) });
+  if (!tokenResponse.ok) return redirectWithAuthError(env, 'voidid_exchange_failed');
+  const tokenPayload: unknown = await tokenResponse.json();
+  if (!isObject(tokenPayload) || typeof tokenPayload.access_token !== 'string') return redirectWithAuthError(env, 'voidid_exchange_failed');
+  const userResponse = await fetch(discovery.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: 'application/json' } });
+  if (!userResponse.ok) return redirectWithAuthError(env, 'voidid_profile_failed');
+  const profile: unknown = await userResponse.json();
+  if (!isObject(profile) || typeof profile.sub !== 'string' || !profile.sub.trim()) return redirectWithAuthError(env, 'voidid_profile_failed');
+  const issuer = voidIdIssuer(env)!; const accountKey = `voidid:${await digestHex(issuer)}:${profile.sub.slice(0, 200)}`;
+  const now = new Date().toISOString(); const login = typeof profile.preferred_username === 'string' ? profile.preferred_username.slice(0, 100) : `VoidID ${profile.sub.slice(0, 16)}`;
+  const displayName = typeof profile.name === 'string' ? profile.name.slice(0, 200) : login;
+  const avatarUrl = typeof profile.picture === 'string' && /^https:\/\//u.test(profile.picture) ? profile.picture.slice(0, 1000) : null;
+  const user = await env.DB.prepare(`INSERT INTO users (id, github_id, github_login, display_name, avatar_url, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(github_id) DO UPDATE SET github_login = excluded.github_login, display_name = excluded.display_name, avatar_url = excluded.avatar_url, last_seen_at = excluded.last_seen_at RETURNING id, github_id, github_login, display_name, avatar_url, created_at`).bind(crypto.randomUUID(), accountKey, login, displayName, avatarUrl, now, now).first<UserRow>();
+  if (!user) return redirectWithAuthError(env, 'session_failed');
+  const sessionToken = randomToken(); await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await digestHex(sessionToken), user.id, now, new Date(Date.now() + SESSION_DURATION_MS).toISOString()).run();
+  const headers = new Headers({ Location: new URL('/', url.origin).toString(), 'Cache-Control': 'no-store' }); headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS)); headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
+  return new Response(null, { status: 303, headers });
 }
 
 async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
@@ -942,13 +1019,19 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
   try {
     switch (route) {
       case 'GET /api/auth/status':
-        return jsonResponse({ available: oauthConfigured(env) });
+        let voididAvailable = false;
+        try { voididAvailable = voidIdConfigured(env) && (await voidIdDiscovery(env)) !== null; } catch { voididAvailable = false; }
+        return jsonResponse({ available: oauthConfigured(env) || voididAvailable, voididAvailable, githubAvailable: oauthConfigured(env) });
       case 'GET /api/session': {
         const user = await authenticatedUser(request, env);
         return user
           ? jsonResponse({ authenticated: true, user: publicUser(user, env) })
           : jsonResponse({ authenticated: false });
       }
+      case 'GET /api/auth/voidid':
+        return await handleVoidIdStart(request, env);
+      case 'GET /api/auth/voidid/callback':
+        return await handleVoidIdCallback(request, env);
       case 'GET /api/auth/github':
         return await handleOAuthStart(request, env);
       case 'GET /api/auth/github/callback':

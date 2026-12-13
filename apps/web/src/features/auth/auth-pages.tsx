@@ -1,5 +1,7 @@
 interface SignInPageProps {
   oauthAvailable: boolean;
+  voididAvailable: boolean;
+  githubAvailable: boolean;
   serviceError: string | null;
   onRetry: () => void;
 }
@@ -10,9 +12,13 @@ const AUTH_MESSAGES: Record<string, string> = {
   exchange_failed: 'GitHub 未完成授权码交换，请稍后重试。',
   profile_failed: '暂时无法读取 GitHub 公开账号资料，请稍后重试。',
   session_failed: '暂时无法创建登录会话，请稍后重试。',
+  voidid_unavailable: 'VoidID 发现或服务暂时不可达；可改用 GitHub 备用登录。',
+  voidid_invalid_state: 'VoidID 登录验证已过期或无法匹配，请重新发起登录。',
+  voidid_exchange_failed: 'VoidID 未完成授权码交换；未静默切换账号，请选择 GitHub 备用登录。',
+  voidid_profile_failed: 'VoidID 未返回可用身份资料；未静默切换账号，请选择 GitHub 备用登录。',
 };
 
-export function SignInPage({ oauthAvailable, serviceError, onRetry }: SignInPageProps) {
+export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, serviceError, onRetry }: SignInPageProps) {
   const reason = new URLSearchParams(window.location.search).get('auth');
   const authMessage = reason ? AUTH_MESSAGES[reason] : null;
 
@@ -36,7 +42,7 @@ export function SignInPage({ oauthAvailable, serviceError, onRetry }: SignInPage
         <div className="auth-intro">
           <span className="auth-kicker">YOUR LEARNING, YOUR SPACE</span>
           <h1 id="auth-title">先登录，<br />再继续学习。</h1>
-          <p>使用 GitHub 账号进入个人学习空间。登录后，你可以在自己的设备间同步学习资料。</p>
+          <p>优先使用 VoidID 进入个人学习空间；VoidID 服务不可达时仍可使用 GitHub OAuth。登录后，你可以在自己的设备间同步学习资料。</p>
         </div>
 
         <section className="auth-panel" aria-labelledby="auth-panel-title">
@@ -44,7 +50,7 @@ export function SignInPage({ oauthAvailable, serviceError, onRetry }: SignInPage
             <span className="auth-step" aria-hidden="true">01</span>
             <div>
               <h2 id="auth-panel-title">安全登录</h2>
-              <p>使用 GitHub OAuth 验证身份，不需要在 CanaryLearning 设置密码。</p>
+              <p>VoidID 为主要身份提供方；VoidID 发现或服务网络故障时可回退到 GitHub OAuth。</p>
             </div>
           </div>
 
@@ -58,24 +64,28 @@ export function SignInPage({ oauthAvailable, serviceError, onRetry }: SignInPage
           )}
           {authMessage && <p className="auth-notice" role="status">{authMessage}</p>}
 
-          {oauthAvailable ? (
-            <a className="button button-primary auth-login-button" href="/api/auth/github">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.76-.24.76-.54v-2.1c-3.1.67-3.76-1.32-3.76-1.32-.5-1.29-1.24-1.63-1.24-1.63-1.01-.69.08-.68.08-.68 1.12.08 1.7 1.15 1.7 1.15.99 1.7 2.6 1.21 3.23.93.1-.72.39-1.21.7-1.49-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.21 1.15-2.99-.12-.28-.5-1.42.11-2.95 0 0 .94-.3 3.08 1.14a10.7 10.7 0 0 1 5.6 0c2.14-1.44 3.08-1.14 3.08-1.14.61 1.53.23 2.67.11 2.95.72.78 1.15 1.77 1.15 2.99 0 4.29-2.61 5.23-5.1 5.51.4.35.75 1.02.75 2.06v3.05c0 .3.2.65.77.54A11.2 11.2 0 0 0 12 .8Z" />
-              </svg>
-              使用 GitHub 登录
+          {voididAvailable && (
+            <a className="button button-primary auth-login-button" href="/api/auth/voidid">
+              <span aria-hidden="true">↗</span>
+              使用 VoidID 登录（主要方式）
+            </a>
+          )}
+          {githubAvailable ? (
+            <a className="button button-secondary auth-login-button" href="/api/auth/github">
+              <span aria-hidden="true">◉</span>
+              使用 GitHub 登录（备用）
             </a>
           ) : (
             <div className="auth-unavailable" role="status">
-              <strong>登录暂不可用</strong>
-              <p>需要先配置 GitHub OAuth Client ID/Secret，以及 Cloudflare D1 与私有 R2 绑定。</p>
+              <strong>GitHub 登录暂不可用</strong>
+              <p>需要配置 GitHub OAuth；VoidID 服务不可达时将无法使用此备用方式。</p>
             </div>
           )}
 
           <div className="auth-data-note">
             <h3>登录会使用什么？</h3>
             <ul>
-              <li>仅请求 GitHub 公开用户资料（read:user），不请求邮箱或代码仓库权限。</li>
+              <li>VoidID 账号按 issuer + sub 独立映射，不会仅按邮箱自动合并；GitHub OAuth 仅请求公开用户资料。</li>
               <li>OAuth token 只在服务端读取一次身份资料，不保存在浏览器或数据库。</li>
               <li>登录后，本地学习数据会在安全初始化时同步至你账号私有的 R2 快照；管理员没有学习内容读取接口。</li>
             </ul>
