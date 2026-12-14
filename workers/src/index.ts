@@ -282,6 +282,7 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
   const discovery = await voidIdDiscovery(env);
   if (!discovery) return redirectWithAuthError(env, 'voidid_unavailable');
   const url = new URL(request.url);
+  const hadSessionCookie = Boolean(readCookie(request, SESSION_COOKIE));
   const state = url.searchParams.get('state'); const code = url.searchParams.get('code');
   const [cookieState, verifier, cookieNonce, extra] = (readCookie(request, VOIDID_COOKIE) ?? '').split('.');
   if (!state || !code || !cookieState || !verifier || !cookieNonce || extra !== undefined || state !== cookieState) return redirectWithAuthError(env, 'voidid_invalid_state');
@@ -308,7 +309,8 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
     const now = new Date().toISOString(); const sessionToken = randomToken();
     await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await digestHex(sessionToken), user.id, now, new Date(Date.now() + SESSION_DURATION_MS).toISOString()).run();
     const headers = new Headers({ Location: new URL('/', url.origin).toString(), 'Cache-Control': 'no-store' });
-    headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS)); headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
+    if (!hadSessionCookie) headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS));
+    headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
     return new Response(null, { status: 303, headers });
   }
   const now = new Date(); const createdAt = now.toISOString(); const expiresAt = new Date(now.getTime() + OIDC_BINDING_DURATION_MS).toISOString();
@@ -328,7 +330,6 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
   const headers = new Headers({ Location: bindingLocation.toString(), 'Cache-Control': 'no-store' });
   headers.append('Set-Cookie', secureCookie(OIDC_BINDING_COOKIE, pendingToken, OIDC_BINDING_DURATION_SECONDS));
   headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
-  headers.append('Set-Cookie', expiredCookie(SESSION_COOKIE));
   return new Response(null, { status: 303, headers });
 }
 async function handleOidcBinding(request: Request, env: Env, action: 'confirm' | 'cancel'): Promise<Response> {
@@ -442,6 +443,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 async function handleOAuthCallback(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  const hadSessionCookie = Boolean(readCookie(request, SESSION_COOKIE));
   const origin = canonicalOrigin(env);
   if (!oauthConfigured(env) || !origin) {
     return errorResponse(503, 'oauth_not_configured', 'GitHub OAuth 尚未配置。');
@@ -557,7 +559,7 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
   });
-  headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS));
+  if (!hadSessionCookie) headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS));
   headers.append('Set-Cookie', expiredCookie(OAUTH_COOKIE));
   return new Response(null, { status: 303, headers });
 }
