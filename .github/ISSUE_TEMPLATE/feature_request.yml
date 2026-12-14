@@ -1,0 +1,30 @@
+name: Feature Request
+description: 提出产品或工程建议；大范围方案请先讨论范围
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        项目当前处于 Early Development。请聚焦真实问题；功能设想不代表已纳入路线图。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的问题
+      description: 你是谁、在什么学习场景下遇到什么困难？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望发生什么
+      description: 描述期待的结果；不要求先给出技术方案。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已考虑的替代方式
+    validations:
+      required: false
