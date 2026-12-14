@@ -94,6 +94,9 @@ const OAUTH_DURATION_SECONDS = 10 * 60;
 const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
 const OAUTH_DURATION_MS = OAUTH_DURATION_SECONDS * 1000;
 const VOIDID_COOKIE = '__Host-canarylearning_voidid';
+const OIDC_BINDING_COOKIE = '__Host-canarylearning_oidc_binding';
+const OIDC_BINDING_DURATION_SECONDS = 10 * 60;
+const OIDC_BINDING_DURATION_MS = OIDC_BINDING_DURATION_SECONDS * 1000;
 const encoder = new TextEncoder();
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
@@ -258,18 +261,20 @@ async function handleVoidIdStart(request: Request, env: Env): Promise<Response> 
   const origin = canonicalOrigin(env)!;
   const state = randomToken();
   const verifier = randomToken();
+  const nonce = randomToken();
   const stateHash = await digestHex(state);
   const expiresAt = new Date(Date.now() + OAUTH_DURATION_MS).toISOString();
-  await env.DB.prepare('INSERT INTO oauth_states (state_hash, created_at, expires_at) VALUES (?, ?, ?)').bind(stateHash, new Date().toISOString(), expiresAt).run();
+  await env.DB.prepare('INSERT INTO oauth_states (state_hash, created_at, expires_at, nonce) VALUES (?, ?, ?, ?)').bind(stateHash, new Date().toISOString(), expiresAt, nonce).run();
   const url = new URL(discovery.authorization_endpoint);
   url.searchParams.set('client_id', env.VOIDID_CLIENT_ID!.trim());
   url.searchParams.set('redirect_uri', new URL('/api/auth/voidid/callback', origin).toString());
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('scope', 'openid profile');
   url.searchParams.set('state', state);
+  url.searchParams.set('nonce', nonce);
   url.searchParams.set('code_challenge', await digestBase64Url(verifier));
   url.searchParams.set('code_challenge_method', 'S256');
-  return new Response(null, { status: 302, headers: { Location: url.toString(), 'Set-Cookie': secureCookie(VOIDID_COOKIE, `${state}.${verifier}`, OAUTH_DURATION_SECONDS), 'Cache-Control': 'no-store' } });
+  return new Response(null, { status: 302, headers: { Location: url.toString(), 'Set-Cookie': secureCookie(VOIDID_COOKIE, `${state}.${verifier}.${nonce}`, OAUTH_DURATION_SECONDS), 'Cache-Control': 'no-store' } });
 }
 
 async function handleVoidIdCallback(request: Request, env: Env): Promise<Response> {
@@ -278,26 +283,77 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
   if (!discovery) return redirectWithAuthError(env, 'voidid_unavailable');
   const url = new URL(request.url);
   const state = url.searchParams.get('state'); const code = url.searchParams.get('code');
-  const [cookieState, verifier, extra] = (readCookie(request, VOIDID_COOKIE) ?? '').split('.');
-  if (!state || !code || !cookieState || !verifier || extra !== undefined || state !== cookieState) return redirectWithAuthError(env, 'voidid_invalid_state');
+  const [cookieState, verifier, cookieNonce, extra] = (readCookie(request, VOIDID_COOKIE) ?? '').split('.');
+  if (!state || !code || !cookieState || !verifier || !cookieNonce || extra !== undefined || state !== cookieState) return redirectWithAuthError(env, 'voidid_invalid_state');
+  const oauthTransaction = await env.DB.prepare('SELECT nonce FROM oauth_states WHERE state_hash = ? AND expires_at > ?').bind(await digestHex(state), new Date().toISOString()).first<{ nonce: string | null }>();
+  if (!oauthTransaction?.nonce || oauthTransaction.nonce !== cookieNonce) return redirectWithAuthError(env, 'voidid_invalid_nonce');
   if (!(await consumeOAuthState(env.DB, await digestHex(state), new Date().toISOString()))) return redirectWithAuthError(env, 'voidid_invalid_state');
   const tokenResponse = await fetch(discovery.token_endpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: env.VOIDID_CLIENT_ID!.trim(), client_secret: env.VOIDID_CLIENT_SECRET!.trim(), code, redirect_uri: new URL('/api/auth/voidid/callback', canonicalOrigin(env)!).toString(), code_verifier: verifier }) });
   if (!tokenResponse.ok) return redirectWithAuthError(env, 'voidid_exchange_failed');
   const tokenPayload: unknown = await tokenResponse.json();
-  if (!isObject(tokenPayload) || typeof tokenPayload.access_token !== 'string') return redirectWithAuthError(env, 'voidid_exchange_failed');
+  if (!isObject(tokenPayload) || typeof tokenPayload.access_token !== 'string' || typeof tokenPayload.id_token !== 'string') return redirectWithAuthError(env, 'voidid_exchange_failed');
+  let idTokenPayload: unknown;
+  try { idTokenPayload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(tokenPayload.id_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0)))); } catch { return redirectWithAuthError(env, 'voidid_invalid_nonce'); }
+  if (!isObject(idTokenPayload) || idTokenPayload.nonce !== cookieNonce) return redirectWithAuthError(env, 'voidid_invalid_nonce');
   const userResponse = await fetch(discovery.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: 'application/json' } });
   if (!userResponse.ok) return redirectWithAuthError(env, 'voidid_profile_failed');
   const profile: unknown = await userResponse.json();
   if (!isObject(profile) || typeof profile.sub !== 'string' || !profile.sub.trim()) return redirectWithAuthError(env, 'voidid_profile_failed');
-  const issuer = voidIdIssuer(env)!; const accountKey = `voidid:${await digestHex(issuer)}:${profile.sub.slice(0, 200)}`;
-  const now = new Date().toISOString(); const login = typeof profile.preferred_username === 'string' ? profile.preferred_username.slice(0, 100) : `VoidID ${profile.sub.slice(0, 16)}`;
+  const issuer = voidIdIssuer(env)!;
+  const subject = profile.sub.trim().slice(0, 200);
+  const existing = await env.DB.prepare('SELECT user_id FROM oidc_identities WHERE issuer = ? AND subject = ?').bind(issuer, subject).first<{ user_id: string }>();
+  if (existing) {
+    const user = await env.DB.prepare('SELECT id, github_id, github_login, display_name, avatar_url, created_at FROM users WHERE id = ?').bind(existing.user_id).first<UserRow>();
+    if (!user) return redirectWithAuthError(env, 'session_failed');
+    const now = new Date().toISOString(); const sessionToken = randomToken();
+    await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await digestHex(sessionToken), user.id, now, new Date(Date.now() + SESSION_DURATION_MS).toISOString()).run();
+    const headers = new Headers({ Location: new URL('/', url.origin).toString(), 'Cache-Control': 'no-store' });
+    headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS)); headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
+    return new Response(null, { status: 303, headers });
+  }
+  const now = new Date(); const createdAt = now.toISOString(); const expiresAt = new Date(now.getTime() + OIDC_BINDING_DURATION_MS).toISOString();
+  const pendingToken = randomToken();
+  const login = typeof profile.preferred_username === 'string' && profile.preferred_username.trim() ? profile.preferred_username.slice(0, 100) : `VoidID ${subject.slice(0, 16)}`;
   const displayName = typeof profile.name === 'string' ? profile.name.slice(0, 200) : login;
   const avatarUrl = typeof profile.picture === 'string' && /^https:\/\//u.test(profile.picture) ? profile.picture.slice(0, 1000) : null;
-  const user = await env.DB.prepare(`INSERT INTO users (id, github_id, github_login, display_name, avatar_url, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(github_id) DO UPDATE SET github_login = excluded.github_login, display_name = excluded.display_name, avatar_url = excluded.avatar_url, last_seen_at = excluded.last_seen_at RETURNING id, github_id, github_login, display_name, avatar_url, created_at`).bind(crypto.randomUUID(), accountKey, login, displayName, avatarUrl, now, now).first<UserRow>();
-  if (!user) return redirectWithAuthError(env, 'session_failed');
-  const sessionToken = randomToken(); await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await digestHex(sessionToken), user.id, now, new Date(Date.now() + SESSION_DURATION_MS).toISOString()).run();
-  const headers = new Headers({ Location: new URL('/', url.origin).toString(), 'Cache-Control': 'no-store' }); headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS)); headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
+  try {
+    await env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE expires_at <= ?').bind(createdAt).run();
+    await env.DB.prepare('INSERT INTO pending_oidc_bindings (token_hash, issuer, subject, profile_login, profile_display_name, profile_avatar_url, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(await digestHex(pendingToken), issuer, subject, login, displayName, avatarUrl, createdAt, expiresAt).run();
+  } catch (error) {
+    console.error('oidc_pending_binding_failed', { errorName: error instanceof Error ? error.name : 'UnknownError' });
+    return redirectWithAuthError(env, 'oidc_binding_unavailable');
+  }
+  const bindingLocation = new URL('/', url.origin);
+  bindingLocation.searchParams.set('auth', 'oidc_binding_required');
+  const headers = new Headers({ Location: bindingLocation.toString(), 'Cache-Control': 'no-store' });
+  headers.append('Set-Cookie', secureCookie(OIDC_BINDING_COOKIE, pendingToken, OIDC_BINDING_DURATION_SECONDS));
+  headers.append('Set-Cookie', expiredCookie(VOIDID_COOKIE));
+  headers.append('Set-Cookie', expiredCookie(SESSION_COOKIE));
   return new Response(null, { status: 303, headers });
+}
+async function handleOidcBinding(request: Request, env: Env, action: 'confirm' | 'cancel'): Promise<Response> {
+  if (!isSameOrigin(request, env)) return errorResponse(403, 'origin_rejected', '请求来源校验失败。');
+  const token = readCookie(request, OIDC_BINDING_COOKIE);
+  if (!token || token.length > 256) return errorResponse(409, 'oidc_binding_missing', '待绑定请求不存在、已过期或已使用。');
+  const user = await authenticatedUser(request, env);
+  if (!user) return errorResponse(401, 'authentication_required', '请先使用 GitHub 重新认证旧账号。');
+  const now = new Date().toISOString();
+  if (action === 'cancel') {
+    await env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now).run();
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store', 'Set-Cookie': expiredCookie(OIDC_BINDING_COOKIE) } });
+  }
+  const pending = await env.DB.prepare('SELECT issuer, subject FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now).first<{ issuer: string; subject: string }>();
+  if (!pending) return errorResponse(409, 'oidc_binding_expired', '待绑定请求不存在、已过期或已使用。');
+  try {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)').bind(pending.issuer, pending.subject, user.id, now),
+      env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now),
+    ]);
+  } catch (error) {
+    console.warn('oidc_binding_conflict', { errorName: error instanceof Error ? error.name : 'UnknownError' });
+    return errorResponse(409, 'oidc_binding_conflict', '绑定冲突或并发写入失败；未建立任何身份映射。');
+  }
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store', 'Set-Cookie': expiredCookie(OIDC_BINDING_COOKIE) } });
 }
 
 async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
@@ -493,8 +549,11 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
     .bind(await digestHex(sessionToken), user.id, signedInAt, sessionExpiresAt)
     .run();
 
+  const bindingPending = Boolean(readCookie(request, OIDC_BINDING_COOKIE));
+  const location = new URL('/', url.origin);
+  if (bindingPending) location.searchParams.set('auth', 'oidc_binding_confirm');
   const headers = new Headers({
-    Location: new URL('/', url.origin).toString(),
+    Location: location.toString(),
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
   });
@@ -1050,6 +1109,10 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         return await handleOAuthCallback(request, env);
       case 'POST /api/auth/logout':
         return await handleLogout(request, env);
+      case 'POST /api/auth/oidc-binding/confirm':
+        return await handleOidcBinding(request, env, 'confirm');
+      case 'POST /api/auth/oidc-binding/cancel':
+        return await handleOidcBinding(request, env, 'cancel');
       case 'GET /api/cloud-data':
         return await handleGetCloudData(request, env);
       case 'PUT /api/cloud-data':

@@ -227,3 +227,12 @@ export async function getRecallAiConfig(expectedGithubId: string): Promise<Recal
   });
   return parseResponse<RecallAiConfigResponse>(response);
 }
+
+export async function confirmOidcBinding(): Promise<void> {
+  const response = await fetch('/api/auth/oidc-binding/confirm', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!response.ok) await parseResponse<unknown>(response);
+}
+export async function cancelOidcBinding(): Promise<void> {
+  const response = await fetch('/api/auth/oidc-binding/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!response.ok) await parseResponse<unknown>(response);
+}

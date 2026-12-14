@@ -1,6 +1,21 @@
 import { ThreeUiCommunityDotBorderButton } from './threeui-community-dot-border-button';
 import './threeui-community-dot-border-button.css';
 
+export function OidcBindingPage({ login, onConfirm, onCancel, error, busy }: { login: string; onConfirm: () => void; onCancel: () => void; error: string | null; busy: boolean }) {
+  return <main className="legacy-claim-page" aria-labelledby="oidc-binding-title">
+    <section className="legacy-claim-content">
+      <p className="page-eyebrow">EXPLICIT ACCOUNT LINKING</p>
+      <h1 id="oidc-binding-title">确认绑定 VoidID 账号</h1>
+      <p>你刚刚通过 VoidID 认证，但这个 issuer + subject 尚未绑定到 CanaryLearning。GitHub OAuth 已重新认证旧账号 <strong>@{login}</strong>。</p>
+      <p className="auth-notice" role="status">只有点击“确认绑定”才会建立身份映射；不会按邮箱自动合并，也不会创建新的学习账号。</p>
+      {error && <p className="auth-alert" role="alert">{error}</p>}
+      <div className="legacy-claim-actions">
+        <button className="button button-primary" type="button" disabled={busy} onClick={onConfirm}>确认绑定并继续</button>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>取消，不建立绑定</button>
+      </div>
+    </section>
+  </main>;
+}
 interface SignInPageProps {
   oauthAvailable: boolean;
   voididAvailable: boolean;
@@ -19,6 +34,9 @@ const AUTH_MESSAGES: Record<string, string> = {
   voidid_invalid_state: 'VoidID 登录验证已过期或无法匹配，请重新发起登录。',
   voidid_exchange_failed: 'VoidID 未完成授权码交换；未静默切换账号，请选择 GitHub 备用登录。',
   voidid_profile_failed: 'VoidID 未返回可用身份资料；未静默切换账号，请选择 GitHub 备用登录。',
+  voidid_invalid_nonce: 'VoidID nonce 校验失败；没有创建会话或绑定，请重新登录。',
+  oidc_binding_required: 'VoidID 身份尚未绑定。请先使用 GitHub 重新认证旧账号，再明确确认绑定。',
+  oidc_binding_unavailable: '待绑定身份暂时无法保存；没有建立映射，请重新开始。',
 };
 
 export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, serviceError, onRetry }: SignInPageProps) {
@@ -88,7 +106,7 @@ export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, s
           <div className="auth-data-note">
             <h3>登录会使用什么？</h3>
             <ul>
-              <li>VoidID 账号按 issuer + sub 独立映射，不会仅按邮箱自动合并；GitHub OAuth 仅请求公开用户资料。</li>
+              <li>未绑定的 VoidID 身份不会自动建号或按邮箱合并；必须先 GitHub 重新认证，再由你明确确认绑定。</li>
               <li>OAuth token 只在服务端读取一次身份资料，不保存在浏览器或数据库。</li>
               <li>登录后，本地学习数据会在安全初始化时同步至你账号私有的 R2 快照；管理员没有学习内容读取接口。</li>
             </ul>

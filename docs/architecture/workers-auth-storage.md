@@ -19,6 +19,13 @@ VoidID 登录使用 state、PKCE S256、授权码交换和 userinfo；只有在�
 
 当前实现尚未用真实 VoidID client、回调和 token 完成端到端验证；部署者配置 secrets、登记回调并验证发现/授权码交换/userinfo/会话/云同步前，不应把它描述为已完成的生产登录。
 
+## VoidID 显式绑定
+未绑定的 VoidID `(issuer, sub)` 不会创建 `users` 记录、不会按邮箱查找或合并账号，也不会创建独立学习空间。OIDC callback 只在 D1 `pending_oidc_bindings` 保存短时一次性记录，并用 HttpOnly、Secure、SameSite=Lax 的 pending cookie 将记录绑定到同一浏览器；state、nonce/PKCE verifier、OIDC code 和 callback cookie 均必须匹配且只能消费一次。
+
+用户随后必须通过现有 GitHub OAuth 重新认证旧账号。GitHub callback 检测 pending cookie 后只建立旧 GitHub 账号会话并进入明确确认页；只有同源 POST “确认绑定”才以 D1 batch 原子插入 `oidc_identities(issuer, subject, user_id)` 并删除 pending 记录。取消、拒绝、过期、重放、主体已绑定、目标账号已有身份或并发唯一约束失败均不产生映射；冲突响应不会切换或合并学习数据。成功后 VoidID 登录复用 GitHub 账号的 user id、R2 快照和会话隔离。
+
+管理员接口仍只返回公开账号资料和聚合统计，不返回 `oidc_identities`、pending 记录、R2 对象键或任何学习内容。
+
 ## GitHub OAuth 与会话
 
 OAuth Web flow 只请求 `read:user`，使用随机 state 与 PKCE S256；state 通过带有效期条件的单条 `UPDATE ... RETURNING` 原子标记消费，避免并发重放，并保留到过期以免回调后立即重置限额。每个来源 IP 在滚动 10 分钟内最多创建 10 个 OAuth state；限额检查与 state 插入合并为一条 D1 条件写入。回调固定到 `APP_ORIGIN`，服务端调用 GitHub `/user` 取得公开账号资料，随后不保存 GitHub access token；会话使用随机 256-bit token，只将 SHA-256 摘要存入 D1。浏览器 Cookie 为 `HttpOnly; Secure; SameSite=Lax; Path=/`，30 天有效；退出登录会从 D1 撤销该会话。以上仍未用真实 OAuth 凭据验证。
