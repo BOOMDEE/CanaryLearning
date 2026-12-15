@@ -244,14 +244,87 @@ function voidIdConfigured(env: Env): boolean {
   return Boolean(voidIdIssuer(env) && env.VOIDID_CLIENT_ID?.trim() && env.VOIDID_CLIENT_SECRET?.trim() && env.DB && env.USER_DATA && canonicalOrigin(env));
 }
 
-async function voidIdDiscovery(env: Env): Promise<{ authorization_endpoint: string; token_endpoint: string; userinfo_endpoint: string } | null> {
+async function voidIdDiscovery(env: Env): Promise<{ authorization_endpoint: string; token_endpoint: string; userinfo_endpoint: string; jwks_uri: string } | null> {
   const issuer = voidIdIssuer(env);
   if (!issuer) return null;
   const response = await fetch(`${issuer}/.well-known/openid-configuration`, { headers: { Accept: 'application/json' } });
   if (!response.ok) return null;
   const payload: unknown = await response.json();
-  if (!isObject(payload) || typeof payload.authorization_endpoint !== 'string' || typeof payload.token_endpoint !== 'string' || typeof payload.userinfo_endpoint !== 'string') return null;
-  return { authorization_endpoint: payload.authorization_endpoint, token_endpoint: payload.token_endpoint, userinfo_endpoint: payload.userinfo_endpoint };
+  if (
+    !isObject(payload) ||
+    payload.issuer !== issuer ||
+    typeof payload.authorization_endpoint !== 'string' ||
+    typeof payload.token_endpoint !== 'string' ||
+    typeof payload.userinfo_endpoint !== 'string' ||
+    typeof payload.jwks_uri !== 'string'
+  ) return null;
+  for (const endpoint of [payload.authorization_endpoint, payload.token_endpoint, payload.userinfo_endpoint, payload.jwks_uri]) {
+    try {
+      if (new URL(endpoint).protocol !== 'https:') return null;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    authorization_endpoint: payload.authorization_endpoint,
+    token_endpoint: payload.token_endpoint,
+    userinfo_endpoint: payload.userinfo_endpoint,
+    jwks_uri: payload.jwks_uri,
+  };
+}
+
+function decodeBase64UrlJson(value: string): Record<string, unknown> | null {
+  try {
+    const normalized = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - value.length % 4) % 4);
+    const bytes = Uint8Array.from(atob(normalized), (char) => char.charCodeAt(0));
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeBase64UrlBytes(value: string): Uint8Array | null {
+  try {
+    const normalized = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - value.length % 4) % 4);
+    return Uint8Array.from(atob(normalized), (char) => char.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+async function verifyVoidIdIdToken(idToken: string, discovery: { jwks_uri: string }, env: Env): Promise<Record<string, unknown> | null> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3 || parts.some((part) => !part)) return null;
+  const header = decodeBase64UrlJson(parts[0]);
+  const claims = decodeBase64UrlJson(parts[1]);
+  const signature = decodeBase64UrlBytes(parts[2]);
+  if (!header || !claims || !signature || header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+  const issuer = voidIdIssuer(env);
+  const clientId = env.VOIDID_CLIENT_ID?.trim();
+  if (!issuer || !clientId || claims.iss !== issuer || typeof claims.sub !== 'string' || !claims.sub.trim()) return null;
+  const audience = claims.aud;
+  if (!(audience === clientId || (Array.isArray(audience) && audience.includes(clientId)))) return null;
+  if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp <= Math.floor(Date.now() / 1000)) return null;
+  if (typeof claims.nonce !== 'string') return null;
+  let jwksPayload: unknown;
+  try {
+    const response = await fetch(discovery.jwks_uri, { headers: { Accept: 'application/json' } });
+    if (!response.ok) return null;
+    jwksPayload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!isObject(jwksPayload) || !Array.isArray(jwksPayload.keys)) return null;
+  const jwk = jwksPayload.keys.find((key): key is Record<string, unknown> => isObject(key) && key.kid === header.kid && key.kty === 'RSA' && key.alg === 'RS256');
+  if (!jwk) return null;
+  try {
+    const cryptoKey = await crypto.subtle.importKey('jwk', jwk as unknown as JsonWebKey, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const valid = await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, cryptoKey, signature, encoder.encode(`${parts[0]}.${parts[1]}`));
+    return valid ? claims : null;
+  } catch {
+    return null;
+  }
 }
 
 async function handleVoidIdStart(request: Request, env: Env): Promise<Response> {
@@ -269,7 +342,7 @@ async function handleVoidIdStart(request: Request, env: Env): Promise<Response> 
   url.searchParams.set('client_id', env.VOIDID_CLIENT_ID!.trim());
   url.searchParams.set('redirect_uri', new URL('/api/auth/voidid/callback', origin).toString());
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', 'openid profile');
+  url.searchParams.set('scope', 'openid profile email');
   url.searchParams.set('state', state);
   url.searchParams.set('nonce', nonce);
   url.searchParams.set('code_challenge', await digestBase64Url(verifier));
@@ -293,15 +366,16 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
   if (!tokenResponse.ok) return redirectWithAuthError(env, 'voidid_exchange_failed');
   const tokenPayload: unknown = await tokenResponse.json();
   if (!isObject(tokenPayload) || typeof tokenPayload.access_token !== 'string' || typeof tokenPayload.id_token !== 'string') return redirectWithAuthError(env, 'voidid_exchange_failed');
-  let idTokenPayload: unknown;
-  try { idTokenPayload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(tokenPayload.id_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0)))); } catch { return redirectWithAuthError(env, 'voidid_invalid_nonce'); }
-  if (!isObject(idTokenPayload) || idTokenPayload.nonce !== cookieNonce) return redirectWithAuthError(env, 'voidid_invalid_nonce');
+  const idTokenPayload = await verifyVoidIdIdToken(tokenPayload.id_token, discovery, env);
+  if (!idTokenPayload || idTokenPayload.nonce !== cookieNonce) return redirectWithAuthError(env, 'voidid_invalid_nonce');
+  const verifiedSubject = typeof idTokenPayload.sub === 'string' ? idTokenPayload.sub.trim() : '';
+  if (!verifiedSubject) return redirectWithAuthError(env, 'voidid_invalid_nonce');
   const userResponse = await fetch(discovery.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokenPayload.access_token}`, Accept: 'application/json' } });
   if (!userResponse.ok) return redirectWithAuthError(env, 'voidid_profile_failed');
   const profile: unknown = await userResponse.json();
-  if (!isObject(profile) || typeof profile.sub !== 'string' || !profile.sub.trim()) return redirectWithAuthError(env, 'voidid_profile_failed');
+  if (!isObject(profile) || typeof profile.sub !== 'string' || !profile.sub.trim() || profile.sub !== verifiedSubject) return redirectWithAuthError(env, 'voidid_profile_failed');
   const issuer = voidIdIssuer(env)!;
-  const subject = profile.sub.trim().slice(0, 200);
+  const subject = verifiedSubject.slice(0, 200);
   const existing = await env.DB.prepare('SELECT user_id FROM oidc_identities WHERE issuer = ? AND subject = ?').bind(issuer, subject).first<{ user_id: string }>();
   if (existing) {
     const user = await env.DB.prepare('SELECT id, github_id, github_login, display_name, avatar_url, created_at FROM users WHERE id = ?').bind(existing.user_id).first<UserRow>();

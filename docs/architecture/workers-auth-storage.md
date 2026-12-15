@@ -15,9 +15,9 @@
 
 VoidID 是登录页的主要入口，使用部署者配置的 `VOIDID_ISSUER`、`VOIDID_CLIENT_ID` 和 `VOIDID_CLIENT_SECRET` Worker secrets。Worker 从 `${VOIDID_ISSUER}/.well-known/openid-configuration` 发现 authorization、token 和 userinfo endpoint；不会在仓库中猜测 client ID，也不会写死 redirect URI。回调 URI 由 `APP_ORIGIN` 派生为 `/api/auth/voidid/callback`，因此部署者必须在 VoidID 客户端登记准确的正式域名回调地址。
 
-VoidID 登录使用 state、PKCE S256、授权码交换和 userinfo；只有在发现服务不可达或发现失败时，登录页才显示并依赖 GitHub 备用入口。无效 state、授权码交换失败或 userinfo 无效不会静默降级为另一个账号。VoidID 账户按 `issuer + sub` 建立独立映射（数据库内部以 issuer 摘要和 sub 组成稳定账户键），不会仅按邮箱自动合并 GitHub 账户。若未来需要关联两个已有账户，必须先增加明确的用户确认/迁移流程；当前不提供自动关联。
+VoidID 登录使用 `openid profile email` scope、state、nonce、PKCE S256、授权码交换和 userinfo；回调还必须验证 ID token 的 RS256 签名（通过 discovery 的 JWKS）、精确 issuer、audience、nonce 和未过期 `exp`，并要求 ID token 与 userinfo 的 `sub` 一致；只有在发现服务不可达或发现失败时，登录页才显示并依赖 GitHub 备用入口。无效 state、授权码交换失败或 userinfo 无效不会静默降级为另一个账号。VoidID 账户按 `issuer + sub` 建立独立映射（数据库内部以 issuer 摘要和 sub 组成稳定账户键），不会仅按邮箱自动合并 GitHub 账户。若未来需要关联两个已有账户，必须先增加明确的用户确认/迁移流程；当前不提供自动关联。
 
-当前实现尚未用真实 VoidID client、回调和 token 完成端到端验证；部署者配置 secrets、登记回调并验证发现/授权码交换/userinfo/会话/云同步前，不应把它描述为已完成的生产登录。
+当前实现尚未用真实 VoidID client、回调和 token 完成端到端验证；本地测试覆盖发现元数据、JWT 验签/issuer/audience/exp/nonce、subject 一致性、PKCE/state、重复消费和会话保留，但不替代生产端到端验证；部署者配置 secrets、登记回调并验证发现/授权码交换/userinfo/会话/云同步前，不应把它描述为已完成的生产登录。
 
 ## VoidID 显式绑定
 未绑定的 VoidID `(issuer, sub)` 不会创建 `users` 记录、不会按邮箱查找或合并账号，也不会创建独立学习空间。OIDC callback 只在 D1 `pending_oidc_bindings` 保存短时一次性记录，并用 HttpOnly、Secure、SameSite=Lax 的 pending cookie 将记录绑定到同一浏览器；state、nonce/PKCE verifier、OIDC code 和 callback cookie 均必须匹配且只能消费一次。

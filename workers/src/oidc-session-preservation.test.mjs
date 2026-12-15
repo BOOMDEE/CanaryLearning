@@ -39,3 +39,30 @@ test('logout is the only flow that intentionally clears the current session cook
   assert.match(logout, /DELETE FROM sessions WHERE token_hash/u);
   assert.match(logout, /expiredCookie\(SESSION_COOKIE\)/u);
 });
+
+
+test('VoidID validates the signed ID token before using its subject', () => {
+  const sourceSection = section('function decodeBase64UrlJson', 'async function handleVoidIdStart');
+  assert.match(sourceSection, /header\.alg !== 'RS256'/u);
+  assert.match(sourceSection, /crypto\.subtle\.importKey\('jwk'/u);
+  assert.match(sourceSection, /crypto\.subtle\.verify/u);
+  assert.match(sourceSection, /claims\.iss !== issuer/u);
+  assert.match(sourceSection, /audience === clientId/u);
+  assert.match(sourceSection, /claims\.exp <= Math\.floor\(Date\.now\(\) \/ 1000\)/u);
+});
+
+test('VoidID discovery and authorization use exact issuer metadata and email scope', () => {
+  const discovery = section('async function voidIdDiscovery', 'function decodeBase64UrlJson');
+  const start = section('async function handleVoidIdStart', 'async function handleVoidIdCallback');
+  assert.match(discovery, /payload\.issuer !== issuer/u);
+  assert.match(discovery, /payload\.jwks_uri/u);
+  assert.match(start, /scope', 'openid profile email'/u);
+  assert.match(start, /redirect_uri', new URL\('\/api\/auth\/voidid\/callback'/u);
+  assert.match(start, /code_challenge_method', 'S256'/u);
+});
+
+test('VoidID callback requires ID-token and userinfo subjects to match', () => {
+  const callback = section('async function handleVoidIdCallback', 'async function handleOidcBinding');
+  assert.match(callback, /verifyVoidIdIdToken\(tokenPayload\.id_token, discovery, env\)/u);
+  assert.match(callback, /profile\.sub !== verifiedSubject/u);
+});
