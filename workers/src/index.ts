@@ -244,10 +244,22 @@ function voidIdConfigured(env: Env): boolean {
   return Boolean(voidIdIssuer(env) && env.VOIDID_CLIENT_ID?.trim() && env.VOIDID_CLIENT_SECRET?.trim() && env.DB && env.USER_DATA && canonicalOrigin(env));
 }
 
+function isSecureOidcEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 async function voidIdDiscovery(env: Env): Promise<{ authorization_endpoint: string; token_endpoint: string; userinfo_endpoint: string; jwks_uri: string } | null> {
   const issuer = voidIdIssuer(env);
   if (!issuer) return null;
-  const response = await fetch(`${issuer}/.well-known/openid-configuration`, { headers: { Accept: 'application/json' } });
+  const response = await fetch(`${issuer}/.well-known/openid-configuration`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(5_000),
+  });
   if (!response.ok) return null;
   const payload: unknown = await response.json();
   if (
@@ -256,15 +268,12 @@ async function voidIdDiscovery(env: Env): Promise<{ authorization_endpoint: stri
     typeof payload.authorization_endpoint !== 'string' ||
     typeof payload.token_endpoint !== 'string' ||
     typeof payload.userinfo_endpoint !== 'string' ||
-    typeof payload.jwks_uri !== 'string'
+    typeof payload.jwks_uri !== 'string' ||
+    !isSecureOidcEndpoint(payload.authorization_endpoint) ||
+    !isSecureOidcEndpoint(payload.token_endpoint) ||
+    !isSecureOidcEndpoint(payload.userinfo_endpoint) ||
+    !isSecureOidcEndpoint(payload.jwks_uri)
   ) return null;
-  for (const endpoint of [payload.authorization_endpoint, payload.token_endpoint, payload.userinfo_endpoint, payload.jwks_uri]) {
-    try {
-      if (new URL(endpoint).protocol !== 'https:') return null;
-    } catch {
-      return null;
-    }
-  }
   return {
     authorization_endpoint: payload.authorization_endpoint,
     token_endpoint: payload.token_endpoint,

@@ -40,7 +40,6 @@ test('logout is the only flow that intentionally clears the current session cook
   assert.match(logout, /expiredCookie\(SESSION_COOKIE\)/u);
 });
 
-
 test('VoidID validates the signed ID token before using its subject', () => {
   const sourceSection = section('function decodeBase64UrlJson', 'async function handleVoidIdStart');
   assert.match(sourceSection, /header\.alg !== 'RS256'/u);
@@ -65,4 +64,22 @@ test('VoidID callback requires ID-token and userinfo subjects to match', () => {
   const callback = section('async function handleVoidIdCallback', 'async function handleOidcBinding');
   assert.match(callback, /verifyVoidIdIdToken\(tokenPayload\.id_token, discovery, env\)/u);
   assert.match(callback, /profile\.sub !== verifiedSubject/u);
+});
+
+test('auth status requires complete VoidID configuration and fails closed on discovery errors', () => {
+  const status = section("case 'GET /api/auth/status':", "case 'GET /api/session':");
+  assert.match(status, /voidIdConfigured\(env\) && \(await voidIdDiscovery\(env\)\) !== null/u);
+  assert.match(status, /catch \{ voididAvailable = false; \}/u);
+  assert.match(status, /githubAvailable: oauthConfigured\(env\)/u);
+});
+
+test('VoidID health uses bounded server-side discovery and validates issuer and HTTPS endpoints', () => {
+  const discovery = section('async function voidIdDiscovery', 'function decodeBase64UrlJson');
+  assert.match(discovery, /\.well-known\/openid-configuration/u);
+  assert.match(discovery, /AbortSignal\.timeout\(5_000\)/u);
+  assert.match(discovery, /payload\.issuer !== issuer/u);
+  assert.match(discovery, /isSecureOidcEndpoint\(payload\.authorization_endpoint\)/u);
+  assert.match(discovery, /isSecureOidcEndpoint\(payload\.token_endpoint\)/u);
+  assert.match(discovery, /isSecureOidcEndpoint\(payload\.userinfo_endpoint\)/u);
+  assert.match(discovery, /isSecureOidcEndpoint\(payload\.jwks_uri\)/u);
 });

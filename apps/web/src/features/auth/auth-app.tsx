@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AdminPage } from './admin-page';
-import { getAuthAvailability, getAuthSession, endSession, confirmOidcBinding, cancelOidcBinding, type AuthUser } from './auth-api';
+import { getAuthAvailabilityOrUnavailable, getAuthSession, endSession, confirmOidcBinding, cancelOidcBinding, type AuthUser } from './auth-api';
 import { AuthLoadingPage, SignInPage, OidcBindingPage } from './auth-pages';
 import { LegacyDataClaimPage } from './legacy-data-claim';
 import { ProfileForm } from '../profile/profile-form.tsx';
@@ -60,7 +60,7 @@ export function AuthApp({ children }: AuthAppProps) {
     try {
       const [session, availability] = await Promise.all([
         getAuthSession(),
-        getAuthAvailability().catch(() => ({ available: false, voididAvailable: false, githubAvailable: false })),
+        getAuthAvailabilityOrUnavailable(),
       ]);
       const available = availability.available;
       const voididAvailable = availability.voididAvailable;
@@ -154,8 +154,10 @@ export function AuthApp({ children }: AuthAppProps) {
       await endSession();
       activeUserId.current = null;
       setLearningStorageAccount(null);
-      setView({ kind: 'sign-in', available: true, voididAvailable: true, githubAvailable: true, error: null });
+      setView({ kind: 'sign-in', available: false, voididAvailable: false, githubAvailable: false, error: null });
       announceSessionChange();
+      const availability = await getAuthAvailabilityOrUnavailable();
+      setView({ kind: 'sign-in', ...availability, error: null });
     } catch (error) {
       setView({ kind: 'error', message: `退出登录未成功：${describeServiceError(error)}` });
     }

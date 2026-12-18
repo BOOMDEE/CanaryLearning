@@ -130,6 +130,19 @@ export async function getAuthAvailability(): Promise<AuthAvailabilityResponse> {
   return parseResponse<AuthAvailabilityResponse>(response);
 }
 
+export async function getAuthAvailabilityOrUnavailable(): Promise<AuthAvailabilityResponse> {
+  try {
+    const availability = await getAuthAvailability();
+    return {
+      available: availability.available === true,
+      voididAvailable: availability.voididAvailable === true,
+      githubAvailable: availability.githubAvailable === true,
+    };
+  } catch {
+    return { available: false, voididAvailable: false, githubAvailable: false };
+  }
+}
+
 export async function endSession(): Promise<void> {
   const response = await fetch('/api/auth/logout', {
     method: 'POST',
