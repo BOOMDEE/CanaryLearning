@@ -119,9 +119,28 @@ export async function getAuthSession(): Promise<AuthSessionResponse> {
   return parseResponse<AuthSessionResponse>(response);
 }
 
-export async function getAuthAvailability(): Promise<{ available: boolean }> {
+export interface AuthAvailabilityResponse {
+  available: boolean;
+  voididAvailable: boolean;
+  githubAvailable: boolean;
+}
+
+export async function getAuthAvailability(): Promise<AuthAvailabilityResponse> {
   const response = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
-  return parseResponse<{ available: boolean }>(response);
+  return parseResponse<AuthAvailabilityResponse>(response);
+}
+
+export async function getAuthAvailabilityOrUnavailable(): Promise<AuthAvailabilityResponse> {
+  try {
+    const availability = await getAuthAvailability();
+    return {
+      available: availability.available === true,
+      voididAvailable: availability.voididAvailable === true,
+      githubAvailable: availability.githubAvailable === true,
+    };
+  } catch {
+    return { available: false, voididAvailable: false, githubAvailable: false };
+  }
 }
 
 export async function endSession(): Promise<void> {
@@ -220,4 +239,13 @@ export async function getRecallAiConfig(expectedGithubId: string): Promise<Recal
     headers: { 'X-Expected-GitHub-Id': expectedGithubId },
   });
   return parseResponse<RecallAiConfigResponse>(response);
+}
+
+export async function confirmOidcBinding(): Promise<void> {
+  const response = await fetch('/api/auth/oidc-binding/confirm', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!response.ok) await parseResponse<unknown>(response);
+}
+export async function cancelOidcBinding(): Promise<void> {
+  const response = await fetch('/api/auth/oidc-binding/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!response.ok) await parseResponse<unknown>(response);
 }

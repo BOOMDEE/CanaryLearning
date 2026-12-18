@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AdminPage } from './admin-page';
-import { getAuthAvailability, getAuthSession, endSession, type AuthUser } from './auth-api';
-import { AuthLoadingPage, SignInPage } from './auth-pages';
+import { getAuthAvailabilityOrUnavailable, getAuthSession, endSession, confirmOidcBinding, cancelOidcBinding, type AuthUser } from './auth-api';
+import { AuthLoadingPage, SignInPage, OidcBindingPage } from './auth-pages';
 import { LegacyDataClaimPage } from './legacy-data-claim';
 import { ProfileForm } from '../profile/profile-form.tsx';
 import { loadUserProfile, saveUserProfile } from '../profile/storage.ts';
@@ -20,10 +20,11 @@ const SESSION_CHANGE_SIGNAL = 'canarylearning-auth-session-change';
 
 type AuthView =
   | { kind: 'loading' }
-  | { kind: 'sign-in'; available: boolean; error: string | null }
+  | { kind: 'sign-in'; available: boolean; voididAvailable: boolean; githubAvailable: boolean; error: string | null }
   | { kind: 'profile'; user: AuthUser; profile: UserProfile | null }
   | { kind: 'claim'; user: AuthUser; accountHasData: boolean; error: string | null }
   | { kind: 'authenticated'; user: AuthUser }
+  | { kind: 'oidc-binding'; user: AuthUser; error: string | null; busy: boolean }
   | { kind: 'error'; message: string };
 
 interface AuthAppProps {
@@ -59,18 +60,27 @@ export function AuthApp({ children }: AuthAppProps) {
     try {
       const [session, availability] = await Promise.all([
         getAuthSession(),
-        getAuthAvailability().catch(() => ({ available: false })),
+        getAuthAvailabilityOrUnavailable(),
       ]);
       const available = availability.available;
+      const voididAvailable = availability.voididAvailable;
+      const githubAvailable = availability.githubAvailable;
 
       if (!session.authenticated || !session.user) {
         activeUserId.current = null;
         setLearningStorageAccount(null);
-        setView({ kind: 'sign-in', available, error: null });
+        setView({ kind: 'sign-in', available, voididAvailable, githubAvailable, error: null });
         return;
       }
 
       const user = session.user;
+      const authReason = new URLSearchParams(window.location.search).get('auth');
+      if (authReason === 'oidc_binding_confirm') {
+        activeUserId.current = user.id;
+        setLearningStorageAccount(user.githubId);
+        setView((current) => current.kind === 'oidc-binding' ? { ...current, user } : { kind: 'oidc-binding', user, error: null, busy: false });
+        return;
+      }
       if (activeUserId.current === user.id) {
         setView((current) => {
           if (current.kind === 'profile') return { ...current, user };
@@ -144,8 +154,10 @@ export function AuthApp({ children }: AuthAppProps) {
       await endSession();
       activeUserId.current = null;
       setLearningStorageAccount(null);
-      setView({ kind: 'sign-in', available: true, error: null });
+      setView({ kind: 'sign-in', available: false, voididAvailable: false, githubAvailable: false, error: null });
       announceSessionChange();
+      const availability = await getAuthAvailabilityOrUnavailable();
+      setView({ kind: 'sign-in', ...availability, error: null });
     } catch (error) {
       setView({ kind: 'error', message: `退出登录未成功：${describeServiceError(error)}` });
     }
@@ -205,10 +217,25 @@ export function AuthApp({ children }: AuthAppProps) {
     return (
       <SignInPage
         oauthAvailable={view.available}
+        voididAvailable={view.voididAvailable}
+        githubAvailable={view.githubAvailable}
         serviceError={view.error}
         onRetry={() => void refreshSession()}
       />
     );
+  }
+  if (view.kind === 'oidc-binding') {
+    const finish = async (action: 'confirm' | 'cancel') => {
+      setView((current) => current.kind === 'oidc-binding' ? { ...current, busy: true, error: null } : current);
+      try {
+        if (action === 'confirm') await confirmOidcBinding(); else await cancelOidcBinding();
+        window.history.replaceState({}, '', '/');
+        await refreshSession();
+      } catch (error) {
+        setView((current) => current.kind === 'oidc-binding' ? { ...current, busy: false, error: describeServiceError(error) } : current);
+      }
+    };
+    return <OidcBindingPage login={view.user.login} busy={view.busy} error={view.error} onConfirm={() => void finish('confirm')} onCancel={() => void finish('cancel')} />;
   }
   if (view.kind === 'profile') {
     return (
