@@ -14,6 +14,7 @@ import {
   OAUTH_START_WINDOW_SECONDS,
 } from './oauth-rate-limit';
 import { consumeCloudWriteQuota } from './cloud-write-quota';
+import { createVoidIdTokenRequest } from './oidc-client-auth';
 import {
   CLOZE_PLACEHOLDER,
   clozeAiOutputFailureMessage,
@@ -371,7 +372,13 @@ async function handleVoidIdCallback(request: Request, env: Env): Promise<Respons
   const oauthTransaction = await env.DB.prepare('SELECT nonce FROM oauth_states WHERE state_hash = ? AND expires_at > ?').bind(await digestHex(state), new Date().toISOString()).first<{ nonce: string | null }>();
   if (!oauthTransaction?.nonce || oauthTransaction.nonce !== cookieNonce) return redirectWithAuthError(env, 'voidid_invalid_nonce');
   if (!(await consumeOAuthState(env.DB, await digestHex(state), new Date().toISOString()))) return redirectWithAuthError(env, 'voidid_invalid_state');
-  const tokenResponse = await fetch(discovery.token_endpoint, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: env.VOIDID_CLIENT_ID!.trim(), client_secret: env.VOIDID_CLIENT_SECRET!.trim(), code, redirect_uri: new URL('/api/auth/voidid/callback', canonicalOrigin(env)!).toString(), code_verifier: verifier }) });
+  const tokenResponse = await fetch(discovery.token_endpoint, createVoidIdTokenRequest(
+    env.VOIDID_CLIENT_ID!.trim(),
+    env.VOIDID_CLIENT_SECRET!.trim(),
+    code,
+    new URL('/api/auth/voidid/callback', canonicalOrigin(env)!).toString(),
+    verifier,
+  ));
   if (!tokenResponse.ok) return redirectWithAuthError(env, 'voidid_exchange_failed');
   const tokenPayload: unknown = await tokenResponse.json();
   if (!isObject(tokenPayload) || typeof tokenPayload.access_token !== 'string' || typeof tokenPayload.id_token !== 'string') return redirectWithAuthError(env, 'voidid_exchange_failed');

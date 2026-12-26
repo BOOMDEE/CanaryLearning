@@ -66,6 +66,15 @@ test('VoidID callback requires ID-token and userinfo subjects to match', () => {
   assert.match(callback, /profile\.sub !== verifiedSubject/u);
 });
 
+test('VoidID callback uses the confidential-client Basic token request', () => {
+  const callback = section('async function handleVoidIdCallback', 'async function handleOidcBinding');
+  assert.match(callback, /fetch\(discovery\.token_endpoint, createVoidIdTokenRequest\(/u);
+  assert.match(callback, /env\.VOIDID_CLIENT_ID!\.trim\(\)/u);
+  assert.match(callback, /env\.VOIDID_CLIENT_SECRET!\.trim\(\)/u);
+  assert.match(callback, /verifier,/u);
+  assert.doesNotMatch(callback, /client_secret:/u);
+});
+
 test('auth status requires complete VoidID configuration and fails closed on discovery errors', () => {
   const status = section("case 'GET /api/auth/status':", "case 'GET /api/session':");
   assert.match(status, /voidIdConfigured\(env\) && \(await voidIdDiscovery\(env\)\) !== null/u);
