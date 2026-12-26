@@ -137,7 +137,7 @@ async function fetchWorker(worker, env, path, options = {}) {
   return worker.fetch(new Request(`${appOrigin}${path}`, { ...options, headers }), env);
 }
 
-async function signIdToken(privateKey, nonce) {
+async function signIdToken(privateKey, nonce, claimOverrides = {}) {
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'test-key' }));
   const payload = b64url(JSON.stringify({
     iss: issuer,
@@ -146,6 +146,7 @@ async function signIdToken(privateKey, nonce) {
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 600,
     nonce,
+    ...claimOverrides,
   }));
   const signingInput = `${header}.${payload}`;
   const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, new TextEncoder().encode(signingInput));
@@ -395,6 +396,88 @@ test('Worker routes require same-GitHub reauthentication before explicit VoidID 
     });
     assert.equal(replay.status, 409, 'a consumed pending proof cannot be replayed');
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM oidc_identities').get().count, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    sqlite.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('VoidID callback rejects invalid ID Token signature, issuer, audience, and expiry before D1 writes', async () => {
+  const { temp, sqlite, env, worker } = await createHarness();
+  const originalFetch = globalThis.fetch;
+  const { privateKey: trustedPrivateKey, publicKey: trustedPublicKey } = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const { privateKey: untrustedPrivateKey } = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const trustedJwk = { ...(await crypto.subtle.exportKey('jwk', trustedPublicKey)), kid: 'test-key', alg: 'RS256', use: 'sig' };
+  const scenarios = [
+    { name: 'signature by an untrusted key', code: 'bad-signature', privateKey: untrustedPrivateKey, claimOverrides: {} },
+    { name: 'issuer mismatch', code: 'wrong-issuer', privateKey: trustedPrivateKey, claimOverrides: { iss: 'https://attacker.example/oidc' } },
+    { name: 'audience mismatch', code: 'wrong-audience', privateKey: trustedPrivateKey, claimOverrides: { aud: 'another-client' } },
+    { name: 'expired token', code: 'expired-token', privateKey: trustedPrivateKey, claimOverrides: { exp: Math.floor(Date.now() / 1000) - 60 } },
+  ];
+  let activeScenario = null;
+  let activeStartResponse = null;
+  let userinfoRequests = 0;
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.href === `${issuer}/.well-known/openid-configuration`) {
+      return Response.json({
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        userinfo_endpoint: `${issuer}/userinfo`,
+        jwks_uri: `${issuer}/jwks`,
+      });
+    }
+    if (url.href === `${issuer}/jwks`) return Response.json({ keys: [trustedJwk] });
+    if (url.href === `${issuer}/token`) {
+      assert.ok(activeScenario, 'token exchange should correspond to one invalid-token scenario');
+      assert.ok(activeStartResponse, 'token exchange should follow a fresh authorization start');
+      const form = new URLSearchParams(String(init.body));
+      assert.equal(form.get('code'), activeScenario.code);
+      const nonce = cookieFrom(activeStartResponse, OIDC_COOKIE).split('.')[2];
+      return Response.json({
+        access_token: 'simulated-access-token',
+        id_token: await signIdToken(activeScenario.privateKey, nonce, activeScenario.claimOverrides),
+      });
+    }
+    if (url.href === `${issuer}/userinfo`) {
+      userinfoRequests += 1;
+      return Response.json({ sub: 'voidid-subject-X', preferred_username: 'voidid-user' });
+    }
+    throw new Error(`Unexpected fetch in invalid ID Token route test: ${url.href}`);
+  };
+
+  try {
+    for (const scenario of scenarios) {
+      activeScenario = scenario;
+      const start = await fetchWorker(worker, env, '/api/auth/voidid', { redirect: 'manual' });
+      assert.equal(start.status, 302, `${scenario.name}: authorization should start`);
+      activeStartResponse = start;
+      const authorization = new URL(start.headers.get('Location'));
+      const state = authorization.searchParams.get('state');
+      assert.ok(state, `${scenario.name}: authorization state should exist`);
+      const callback = await fetchWorker(worker, env, `/api/auth/voidid/callback?code=${encodeURIComponent(scenario.code)}&state=${encodeURIComponent(state)}`, {
+        cookies: { [OIDC_COOKIE]: cookieFrom(start, OIDC_COOKIE) },
+        redirect: 'manual',
+      });
+      assert.equal(callback.status, 303, `${scenario.name}: callback should reject the ID Token`);
+      assert.equal(new URL(callback.headers.get('Location')).searchParams.get('auth'), 'voidid_invalid_nonce', `${scenario.name}: invalid ID Token should fail closed`);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0, `${scenario.name}: no user should be created`);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM sessions').get().count, 0, `${scenario.name}: no session should be created`);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM oidc_identities').get().count, 0, `${scenario.name}: no identity mapping should be created`);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM pending_oidc_bindings').get().count, 0, `${scenario.name}: no pending account binding should be created`);
+    }
+    assert.equal(userinfoRequests, 0, 'rejected tokens must not be used to retrieve a profile');
   } finally {
     globalThis.fetch = originalFetch;
     sqlite.close();
