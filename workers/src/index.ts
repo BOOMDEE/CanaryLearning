@@ -426,20 +426,54 @@ async function handleOidcBinding(request: Request, env: Env, action: 'confirm' |
   if (!isSameOrigin(request, env)) return errorResponse(403, 'origin_rejected', '请求来源校验失败。');
   const token = readCookie(request, OIDC_BINDING_COOKIE);
   if (!token || token.length > 256) return errorResponse(409, 'oidc_binding_missing', '待绑定请求不存在、已过期或已使用。');
-  const user = await authenticatedUser(request, env);
-  if (!user) return errorResponse(401, 'authentication_required', '请先使用 GitHub 重新认证旧账号。');
   const now = new Date().toISOString();
+  const tokenHash = await digestHex(token);
   if (action === 'cancel') {
-    await env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now).run();
+    await env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(tokenHash, now).run();
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store', 'Set-Cookie': expiredCookie(OIDC_BINDING_COOKIE) } });
   }
-  const pending = await env.DB.prepare('SELECT issuer, subject FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now).first<{ issuer: string; subject: string }>();
+  const user = await authenticatedUser(request, env);
+  if (!user) return errorResponse(401, 'authentication_required', '请先使用 GitHub 登录待绑定的旧账号。');
+  const pending = await env.DB.prepare(
+    `SELECT issuer, subject, created_at, github_reauth_target_user_id, github_reauthenticated_github_id, github_reauthenticated_at
+     FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?`,
+  ).bind(tokenHash, now).first<{
+    issuer: string;
+    subject: string;
+    created_at: string;
+    github_reauth_target_user_id: string | null;
+    github_reauthenticated_github_id: string | null;
+    github_reauthenticated_at: string | null;
+  }>();
   if (!pending) return errorResponse(409, 'oidc_binding_expired', '待绑定请求不存在、已过期或已使用。');
+  const reauthenticatedAt = pending.github_reauthenticated_at ? Date.parse(pending.github_reauthenticated_at) : Number.NaN;
+  const pendingCreatedAt = Date.parse(pending.created_at);
+  const nowMilliseconds = Date.parse(now);
+  if (
+    pending.github_reauth_target_user_id !== user.id ||
+    pending.github_reauthenticated_github_id !== user.github_id ||
+    !Number.isFinite(reauthenticatedAt) ||
+    !Number.isFinite(pendingCreatedAt) ||
+    reauthenticatedAt < pendingCreatedAt ||
+    reauthenticatedAt > nowMilliseconds ||
+    nowMilliseconds - reauthenticatedAt > OIDC_BINDING_DURATION_MS
+  ) return errorResponse(409, 'oidc_reauthentication_required', '请先使用当前 GitHub 账号重新认证；未建立绑定。');
   try {
-    await env.DB.batch([
-      env.DB.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?)').bind(pending.issuer, pending.subject, user.id, now),
-      env.DB.prepare('DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?').bind(await digestHex(token), now),
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO oidc_identities (issuer, subject, user_id, created_at)
+         SELECT issuer, subject, ?, ? FROM pending_oidc_bindings
+         WHERE token_hash = ? AND expires_at > ? AND github_reauth_target_user_id = ?
+           AND github_reauthenticated_github_id = ? AND github_reauthenticated_at = ?`,
+      ).bind(user.id, now, tokenHash, now, user.id, user.github_id, pending.github_reauthenticated_at),
+      env.DB.prepare(
+        `DELETE FROM pending_oidc_bindings WHERE token_hash = ? AND expires_at > ?
+         AND github_reauth_target_user_id = ? AND github_reauthenticated_github_id = ? AND github_reauthenticated_at = ?`,
+      ).bind(tokenHash, now, user.id, user.github_id, pending.github_reauthenticated_at),
     ]);
+    if (results[0]?.meta?.changes !== 1) {
+      return errorResponse(409, 'oidc_reauthentication_required', '重新认证证明已失效；未建立绑定。');
+    }
   } catch (error) {
     console.warn('oidc_binding_conflict', { errorName: error instanceof Error ? error.name : 'UnknownError' });
     return errorResponse(409, 'oidc_binding_conflict', '绑定冲突或并发写入失败；未建立任何身份映射。');
@@ -459,6 +493,14 @@ async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
   if (!clientIp) {
     return errorResponse(503, 'oauth_rate_limit_unavailable', '登录保护暂时不可用，请稍后重试。');
   }
+
+  const oidcBindingToken = readCookie(request, OIDC_BINDING_COOKIE);
+  const oidcBindingTokenHash = oidcBindingToken && oidcBindingToken.length <= 256
+    ? await digestHex(oidcBindingToken)
+    : null;
+  if (oidcBindingToken && !oidcBindingTokenHash) return redirectWithAuthError(env, 'oidc_binding_expired');
+  const bindingTargetUser = oidcBindingTokenHash ? await authenticatedUser(request, env) : null;
+  if (oidcBindingTokenHash && !bindingTargetUser) return redirectWithAuthError(env, 'oidc_binding_session_required');
 
   const now = new Date();
   const state = randomToken();
@@ -487,6 +529,16 @@ async function handleOAuthStart(request: Request, env: Env): Promise<Response> {
       errorName: error instanceof Error ? error.name : 'UnknownError',
     });
     return errorResponse(503, 'oauth_rate_limit_unavailable', '登录保护暂时不可用，请稍后重试。');
+  }
+  if (oidcBindingTokenHash) {
+    const pending = await env.DB.prepare(
+      `UPDATE pending_oidc_bindings
+       SET github_oauth_state_hash = ?, github_reauth_target_user_id = ?,
+           github_reauthenticated_github_id = NULL, github_reauthenticated_at = NULL
+       WHERE token_hash = ? AND expires_at > ?
+       RETURNING token_hash`,
+    ).bind(stateHash, bindingTargetUser!.id, oidcBindingTokenHash, createdAt).first<{ token_hash: string }>();
+    if (!pending) return redirectWithAuthError(env, 'oidc_binding_expired');
   }
   try {
     await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(createdAt).run();
@@ -533,7 +585,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 async function handleOAuthCallback(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const hadSessionCookie = Boolean(readCookie(request, SESSION_COOKIE));
   const origin = canonicalOrigin(env);
   if (!oauthConfigured(env) || !origin) {
     return errorResponse(503, 'oauth_not_configured', 'GitHub OAuth 尚未配置。');
@@ -563,6 +614,20 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
   if (!(await consumeOAuthState(env.DB, stateHash, now))) {
     return redirectWithAuthError(env, 'invalid_state');
   }
+
+  const oidcBindingToken = readCookie(request, OIDC_BINDING_COOKIE);
+  const oidcBindingTokenHash = oidcBindingToken && oidcBindingToken.length <= 256
+    ? await digestHex(oidcBindingToken)
+    : null;
+  const bindingReauth = await env.DB.prepare(
+    `SELECT token_hash, github_reauth_target_user_id FROM pending_oidc_bindings
+     WHERE github_oauth_state_hash = ? AND expires_at > ?`,
+  ).bind(stateHash, now).first<{ token_hash: string; github_reauth_target_user_id: string | null }>();
+  if (
+    (bindingReauth && (!oidcBindingTokenHash || oidcBindingTokenHash !== bindingReauth.token_hash)) ||
+    (oidcBindingTokenHash && !bindingReauth)
+  ) return redirectWithAuthError(env, 'oidc_binding_expired');
+  const isBindingReauth = bindingReauth !== null;
 
   const callbackUrl = new URL('/api/auth/github/callback', origin).toString();
   const tokenResponse = await fetch('https://github.com/login/oauth/access_token', {
@@ -605,6 +670,26 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
   }
 
   const githubId = String(githubPayload.id);
+  const currentSessionUser = await authenticatedUser(request, env);
+  if (isBindingReauth && !currentSessionUser) return redirectWithAuthError(env, 'oidc_binding_session_required');
+  if (
+    isBindingReauth && currentSessionUser &&
+    (bindingReauth.github_reauth_target_user_id !== currentSessionUser.id || currentSessionUser.github_id !== githubId)
+  ) {
+    return redirectWithAuthError(env, 'oidc_binding_account_mismatch');
+  }
+  const signedInAt = new Date().toISOString();
+  if (bindingReauth) {
+    const proof = await env.DB.prepare(
+      `UPDATE pending_oidc_bindings
+       SET github_oauth_state_hash = NULL, github_reauthenticated_github_id = ?, github_reauthenticated_at = ?
+       WHERE token_hash = ? AND github_oauth_state_hash = ? AND github_reauth_target_user_id = ?
+         AND expires_at > ? AND created_at <= ?
+       RETURNING token_hash`,
+    ).bind(githubId, signedInAt, bindingReauth.token_hash, stateHash, currentSessionUser!.id, signedInAt, signedInAt)
+      .first<{ token_hash: string }>();
+    if (!proof) return redirectWithAuthError(env, 'oidc_binding_expired');
+  }
   const login = githubPayload.login.slice(0, 100);
   const githubDisplayName = typeof githubPayload.name === 'string' ? githubPayload.name.slice(0, 200) : null;
   const configuredAdminDisplayName = adminGithubIds(env).has(githubId)
@@ -617,8 +702,7 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
       ? githubPayload.avatar_url.slice(0, 1000)
       : null;
   const userId = crypto.randomUUID();
-  const signedInAt = new Date().toISOString();
-  const user = await env.DB.prepare(
+  const user = isBindingReauth && currentSessionUser ? currentSessionUser : await env.DB.prepare(
     `INSERT INTO users (id, github_id, github_login, display_name, avatar_url, created_at, last_seen_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(github_id) DO UPDATE SET
@@ -632,24 +716,25 @@ async function handleOAuthCallback(request: Request, env: Env): Promise<Response
     .first<UserRow>();
   if (!user) return redirectWithAuthError(env, 'session_failed');
 
-  const sessionToken = randomToken();
-  const sessionExpiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
-  await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(signedInAt).run();
-  await env.DB.prepare(
-    'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-  )
-    .bind(await digestHex(sessionToken), user.id, signedInAt, sessionExpiresAt)
-    .run();
+  const sessionToken = currentSessionUser ? null : randomToken();
+  if (sessionToken) {
+    const sessionExpiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
+    await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(signedInAt).run();
+    await env.DB.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(await digestHex(sessionToken), user.id, signedInAt, sessionExpiresAt)
+      .run();
+  }
 
-  const bindingPending = Boolean(readCookie(request, OIDC_BINDING_COOKIE));
   const location = new URL('/', url.origin);
-  if (bindingPending) location.searchParams.set('auth', 'oidc_binding_confirm');
+  if (isBindingReauth) location.searchParams.set('auth', 'oidc_binding_confirm');
   const headers = new Headers({
     Location: location.toString(),
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
   });
-  if (!hadSessionCookie) headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS));
+  if (sessionToken) headers.append('Set-Cookie', secureCookie(SESSION_COOKIE, sessionToken, SESSION_DURATION_SECONDS));
   headers.append('Set-Cookie', expiredCookie(OAUTH_COOKIE));
   return new Response(null, { status: 303, headers });
 }

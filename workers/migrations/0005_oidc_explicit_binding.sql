@@ -17,7 +17,11 @@ CREATE TABLE pending_oidc_bindings (
   profile_display_name TEXT,
   profile_avatar_url TEXT,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  github_reauth_target_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  github_oauth_state_hash TEXT UNIQUE,
+  github_reauthenticated_github_id TEXT,
+  github_reauthenticated_at TEXT
 );
 CREATE UNIQUE INDEX pending_oidc_bindings_identity_idx ON pending_oidc_bindings(issuer, subject);
 CREATE INDEX pending_oidc_bindings_expiry_idx ON pending_oidc_bindings(expires_at);

@@ -21,8 +21,11 @@ test('VoidID callback preserves an existing session cookie', () => {
 
 test('GitHub re-auth preserves an existing session cookie for OIDC binding', () => {
   const callback = section('async function handleOAuthCallback', 'async function handleLogout');
-  assert.match(callback, /const hadSessionCookie = Boolean\(readCookie\(request, SESSION_COOKIE\)\)/u);
-  assert.match(callback, /if \(!hadSessionCookie\) headers\.append\('Set-Cookie', secureCookie\(SESSION_COOKIE/u);
+  assert.match(callback, /const currentSessionUser = await authenticatedUser\(request, env\)/u);
+  assert.match(callback, /currentSessionUser\.github_id !== githubId/u);
+  assert.match(callback, /isBindingReauth && currentSessionUser \? currentSessionUser/u);
+  assert.match(callback, /const sessionToken = currentSessionUser \? null : randomToken\(\)/u);
+  assert.match(callback, /if \(sessionToken\) headers\.append\('Set-Cookie', secureCookie\(SESSION_COOKIE/u);
   assert.doesNotMatch(callback, /expiredCookie\(SESSION_COOKIE\)/u);
 });
 

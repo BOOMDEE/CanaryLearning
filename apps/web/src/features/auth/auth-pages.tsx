@@ -16,12 +16,28 @@ export function OidcBindingPage({ login, onConfirm, onCancel, error, busy }: { l
     </section>
   </main>;
 }
+
+export function OidcBindingReauthPage({ login, onCancel, error, busy }: { login: string; onCancel: () => void; error: string | null; busy: boolean }) {
+  return <main className="legacy-claim-page" aria-labelledby="oidc-reauth-title">
+    <section className="legacy-claim-content">
+      <p className="page-eyebrow">VERIFY EXISTING ACCOUNT</p>
+      <h1 id="oidc-reauth-title">重新认证当前 GitHub 账号</h1>
+      <p>当前 CanaryLearning 会话属于 <strong>@{login}</strong>。为保留现有会话，必须使用同一 GitHub 账号重新认证；如果认证的是另一个账号，系统会拒绝绑定。</p>
+      {error && <p className="auth-alert" role="alert">{error}</p>}
+      <div className="legacy-claim-actions">
+        <a className="button button-primary" href="/api/auth/github">使用 GitHub 重新认证</a>
+        <button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>取消绑定，继续使用当前账号</button>
+      </div>
+    </section>
+  </main>;
+}
 interface SignInPageProps {
   oauthAvailable: boolean;
   voididAvailable: boolean;
   githubAvailable: boolean;
   serviceError: string | null;
   onRetry: () => void;
+  onCancelBinding: () => void;
 }
 
 const AUTH_MESSAGES: Record<string, string> = {
@@ -35,13 +51,18 @@ const AUTH_MESSAGES: Record<string, string> = {
   voidid_exchange_failed: 'VoidID 未完成授权码交换；未静默切换账号，请选择 GitHub 备用登录。',
   voidid_profile_failed: 'VoidID 未返回可用身份资料；未静默切换账号，请选择 GitHub 备用登录。',
   voidid_invalid_nonce: 'VoidID nonce 校验失败；没有创建会话或绑定，请重新登录。',
-  oidc_binding_required: 'VoidID 身份尚未绑定。请先使用 GitHub 重新认证旧账号，再明确确认绑定。',
+  oidc_binding_required: 'VoidID 身份尚未绑定。请先登录现有 GitHub 账号，再重新开始 VoidID 登录并明确确认绑定。',
+  oidc_binding_session_required: '当前没有有效的 GitHub 会话，不能证明这是现有账号的重新认证。请取消待绑定流程，先登录原 GitHub 账号，再重新开始 VoidID 登录。',
+  oidc_binding_account_mismatch: '本次 GitHub 认证账号与当前会话不一致；系统已拒绝绑定并保留当前会话。请使用同一账号重新认证，或取消绑定。',
+  oidc_binding_expired: '待绑定流程已过期或与本次 GitHub 认证不匹配；没有建立绑定。请重新开始。',
+  oidc_reauthentication_required: '当前账号没有匹配的近期 GitHub 重新认证证明；没有建立绑定。请重新认证后再确认。',
   oidc_binding_unavailable: '待绑定身份暂时无法保存；没有建立映射，请重新开始。',
 };
 
-export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, serviceError, onRetry }: SignInPageProps) {
+export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, serviceError, onRetry, onCancelBinding }: SignInPageProps) {
   const reason = new URLSearchParams(window.location.search).get('auth');
   const authMessage = reason ? AUTH_MESSAGES[reason] : null;
+  const pendingBinding = reason?.startsWith('oidc_binding_') || reason === 'oidc_reauthentication_required';
 
   return (
     <main className="auth-page">
@@ -85,7 +106,7 @@ export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, s
           )}
           {authMessage && <p className="auth-notice" role="status">{authMessage}</p>}
 
-          {voididAvailable && (
+          {voididAvailable && !pendingBinding && (
             <ThreeUiCommunityDotBorderButton className="button button-primary auth-login-button" href="/api/auth/voidid">
               <span aria-hidden="true">↗</span>
               使用 VoidID 登录（主要方式）
@@ -101,6 +122,11 @@ export function SignInPage({ oauthAvailable, voididAvailable, githubAvailable, s
               <strong>GitHub 登录暂不可用</strong>
               <p>需要配置 GitHub OAuth；VoidID 服务不可达时将无法使用此备用方式。</p>
             </div>
+          )}
+          {pendingBinding && (
+            <button className="button button-secondary auth-login-button" type="button" onClick={onCancelBinding}>
+              取消待绑定，先登录现有 GitHub 账号
+            </button>
           )}
 
           <div className="auth-data-note">
